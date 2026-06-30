@@ -8,6 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "migration:export:supabase": "npx tsx scripts/export-supabase-data.ts",
+    "migration:import:neon": "npx tsx scripts/import-neon-data.ts",
+    "migration:verify:neon": "npx tsx scripts/verify-neon-data.ts",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui"
   },
