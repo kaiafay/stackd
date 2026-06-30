@@ -16,6 +16,9 @@
 /test-results
 /playwright/.auth
 
+# migration exports
+/.migration-data/
+
 # next.js
 /.next/
 /out/
