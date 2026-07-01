@@ -2,9 +2,9 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
+import { fetchJson } from "@/lib/client-api";
 import { createClient } from "@/lib/supabase/client";
-import { fetchProfileByUserId } from "@/lib/db/supabase-profiles";
-import { insertProfileForNewUser } from "@/lib/create-initial-profile";
+import type { Profile } from "@/types";
 
 export default function OnboardingPage() {
   const router = useRouter();
@@ -31,11 +31,20 @@ export default function OnboardingPage() {
         return;
       }
       try {
-        const profile = await fetchProfileByUserId(supabase, user.id);
+        const result = await fetchJson<{ profile: Profile | null }>(
+          "/api/onboarding/profile",
+        );
         if (cancelled) return;
-        if (profile) {
+        if (result.data?.profile) {
           router.replace("/dashboard");
           return;
+        }
+        if (result.error) {
+          if (result.error.code === "unauthenticated") {
+            router.replace("/login");
+            return;
+          }
+          throw new Error(result.error.message);
         }
       } catch {
         if (!cancelled) setError("couldn't load your account — try again");
@@ -53,27 +62,25 @@ export default function OnboardingPage() {
     setError("");
     setLoading(true);
     try {
-      const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) {
-        router.replace("/login");
-        return;
-      }
+      const result = await fetchJson<{ profile: Profile }>(
+        "/api/onboarding/profile",
+        {
+          method: "POST",
+          body: { username },
+        },
+      );
 
-      const result = await insertProfileForNewUser(supabase, {
-        userId: user.id,
-        username,
-        email: user.email,
-      });
-
-      if (result.ok) {
+      if (result.data) {
         router.replace("/dashboard");
         return;
       }
 
-      switch (result.error) {
+      if (result.error.code === "unauthenticated") {
+        router.replace("/login");
+        return;
+      }
+
+      switch (result.error.code) {
         case "invalid":
           setError("choose a username");
           break;

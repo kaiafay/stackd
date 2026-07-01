@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { getProfileBySupabaseUserId } from "@/lib/db/profiles";
 import { NextResponse } from "next/server";
 
 export async function GET(request: Request) {
@@ -28,11 +29,7 @@ export async function GET(request: Request) {
         return NextResponse.redirect(`${origin}/login?error=auth`);
       }
 
-      const { data: profile } = await supabase
-        .from("profiles")
-        .select("id")
-        .eq("user_id", data.user.id)
-        .maybeSingle();
+      const profile = await getProfileBySupabaseUserId(data.user.id);
 
       if (!profile) {
         return NextResponse.redirect(`${origin}/onboarding`);
