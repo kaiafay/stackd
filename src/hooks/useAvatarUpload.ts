@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef } from "react";
+import { fetchJson } from "@/lib/client-api";
 import { createClient } from "@/lib/supabase/client";
 import type { Profile } from "@/types";
 
@@ -66,13 +67,13 @@ export function useAvatarUpload(
     const newUrl = data.publicUrl;
 
     // 2. Update DB — if this fails, roll back the upload so nothing is orphaned.
-    const { error: profileError } = await supabase
-      .from("profiles")
-      .update({ avatar_url: newUrl })
-      .eq("id", profile.id);
-    if (profileError) {
+    const profileResult = await fetchJson<{ profile: Profile }>("/api/dashboard/profile", {
+      method: "PATCH",
+      body: { avatar_url: newUrl },
+    });
+    if (profileResult.error) {
       await supabase.storage.from("avatars").remove([filePath]);
-      setError(profileError.message);
+      setError(profileResult.error.message);
       setUploading(false);
       return;
     }

@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { fetchProfileByUserId } from "@/lib/db/supabase-profiles";
+import { fetchJson } from "@/lib/client-api";
 import { isValidTheme } from "@/types";
 import type { Profile, Theme } from "@/types";
 
@@ -36,10 +36,11 @@ export function useProfile({
   const supabase = supabaseRef.current;
 
   useEffect(() => {
-    async function fetchProfile(userId: string) {
+    async function fetchProfile() {
       try {
-        const data = await fetchProfileByUserId(supabase, userId);
-        if (data) {
+        const result = await fetchJson<{ profile: Profile }>("/api/dashboard/profile");
+        if (result.data) {
+          const data = result.data.profile;
           setProfileError(false);
           setProfile(data);
           const t: Theme = isValidTheme(data.theme) ? data.theme : "default";
@@ -47,7 +48,13 @@ export function useProfile({
           setShowSocialIcons(data.show_social_icons ?? false);
           applyTheme(t);
         } else {
-          onMissingProfileRef.current();
+          if (result.error.code === "missing_profile") {
+            onMissingProfileRef.current();
+          } else if (result.error.code === "unauthenticated") {
+            onUnauthenticatedRef.current();
+          } else {
+            setProfileError(true);
+          }
         }
       } catch {
         // Real DB / network error — surface the same error state so the
@@ -61,7 +68,7 @@ export function useProfile({
       if (!user) {
         onUnauthenticatedRef.current();
       } else {
-        fetchProfile(user.id);
+        fetchProfile();
       }
     });
 
@@ -73,7 +80,7 @@ export function useProfile({
         setProfile(null);
         onUnauthenticatedRef.current();
       } else if (event === "SIGNED_IN" && session.user) {
-        fetchProfile(session.user.id);
+        fetchProfile();
       }
     });
 
@@ -86,18 +93,20 @@ export function useProfile({
   async function handleThemeChange(newTheme: Theme) {
     if (!profile) return;
     const prevTheme = theme;
+    const prevProfile = profile;
     setTheme(newTheme);
     applyTheme(newTheme);
-    const { error } = await supabase
-      .from("profiles")
-      .update({ theme: newTheme })
-      .eq("id", profile.id);
-    if (error) {
+    const result = await fetchJson<{ profile: Profile }>("/api/dashboard/profile", {
+      method: "PATCH",
+      body: { theme: newTheme },
+    });
+    if (result.error) {
       // Rollback optimistic update on failure.
       setTheme(prevTheme);
       applyTheme(prevTheme);
+      setProfile(prevProfile);
     } else {
-      setProfile((prev) => (prev ? { ...prev, theme: newTheme } : prev));
+      setProfile(result.data.profile);
     }
   }
 
@@ -108,14 +117,16 @@ export function useProfile({
     const prevProfile = profile;
     setShowSocialIcons(next);
     setProfile((prev) => (prev ? { ...prev, show_social_icons: next } : prev));
-    const { error } = await supabase
-      .from("profiles")
-      .update({ show_social_icons: next })
-      .eq("id", profile.id);
-    if (error) {
+    const result = await fetchJson<{ profile: Profile }>("/api/dashboard/profile", {
+      method: "PATCH",
+      body: { show_social_icons: next },
+    });
+    if (result.error) {
       // Rollback optimistic updates on failure.
       setShowSocialIcons(prevShowSocialIcons);
       setProfile(prevProfile);
+    } else {
+      setProfile(result.data.profile);
     }
   }
 
