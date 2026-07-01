@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { fetchProfileByUserId } from "@/lib/db/profiles";
+import { fetchProfileByUserId } from "@/lib/db/supabase-profiles";
 import { isValidTheme } from "@/types";
 import type { Profile, Theme } from "@/types";
 

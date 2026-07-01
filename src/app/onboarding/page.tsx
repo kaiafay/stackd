@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { fetchProfileByUserId } from "@/lib/db/profiles";
+import { fetchProfileByUserId } from "@/lib/db/supabase-profiles";
 import { insertProfileForNewUser } from "@/lib/create-initial-profile";
 
 export default function OnboardingPage() {

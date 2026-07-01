@@ -1,57 +1,60 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import "server-only";
+
+import { eq } from "drizzle-orm";
+
+import { db } from "@/lib/db";
 import type { Profile } from "@/types";
+import { profiles, type Profile as DbProfile } from "./schema";
 
-// PostgREST error code for "no rows matched .single()" — treated as not-found,
-// not as a DB error. Any other code is a real error worth surfacing.
-const PGRST_NO_ROWS = "PGRST116";
+type ProfileRow = Omit<DbProfile, "email" | "createdAt">;
 
-/**
- * Fetches a public profile by username.
- * Returns null if no profile exists for that username.
- * Throws on real DB / network errors so callers can distinguish not-found
- * from transient failures (avoids surfacing a 404 for a 500-class error).
- * Used by the public profile server component.
- */
-export async function fetchProfileByUsername(
-  supabase: SupabaseClient,
-  username: string,
-): Promise<Profile | null> {
-  const { data, error } = await supabase
-    .from("profiles")
-    .select("*")
-    .eq("username", username)
-    .single();
-  if (error) {
-    if (error.code === PGRST_NO_ROWS) return null;
-    throw new Error(error.message);
-  }
-  return (data as Profile) ?? null;
+function mapProfile(row: ProfileRow): Profile {
+  return {
+    id: row.id,
+    user_id: row.userId,
+    username: row.username,
+    display_name: row.displayName,
+    bio: row.bio,
+    theme: row.theme,
+    avatar_url: row.avatarUrl,
+    show_social_icons: row.showSocialIcons,
+  };
 }
 
-/**
- * Fetches the profile for an authenticated user by their auth user ID.
- * Returns null if no profile row exists for that user.
- * Throws on real DB / network errors so callers can distinguish missing
- * profiles from transient failures.
- * Includes a defense-in-depth ownership check against RLS misconfiguration.
- * Used by the dashboard client hook.
- */
-export async function fetchProfileByUserId(
-  supabase: SupabaseClient,
+export async function getPublicProfileByUsername(
+  username: string,
+): Promise<Profile | null> {
+  const [profile] = await db
+    .select({
+      id: profiles.id,
+      userId: profiles.userId,
+      username: profiles.username,
+      displayName: profiles.displayName,
+      bio: profiles.bio,
+      avatarUrl: profiles.avatarUrl,
+      theme: profiles.theme,
+      showSocialIcons: profiles.showSocialIcons,
+    })
+    .from(profiles)
+    .where(eq(profiles.username, username))
+    .limit(1);
+
+  return profile ? mapProfile(profile) : null;
+}
+
+export async function getProfileBySupabaseUserId(
   userId: string,
 ): Promise<Profile | null> {
-  const { data, error } = await supabase
-    .from("profiles")
-    .select("*")
-    .eq("user_id", userId)
-    .single();
-  if (error) {
-    if (error.code === PGRST_NO_ROWS) return null;
-    throw new Error(error.message);
-  }
-  if (!data) return null;
-  if (data.user_id !== userId) {
+  const [profile] = await db
+    .select()
+    .from(profiles)
+    .where(eq(profiles.userId, userId))
+    .limit(1);
+
+  if (!profile) return null;
+  if (profile.userId !== userId) {
     throw new Error("Profile ownership mismatch");
   }
-  return data as Profile;
+
+  return mapProfile(profile);
 }

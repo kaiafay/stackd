@@ -1,6 +1,6 @@
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
-import { fetchProfileByUsername } from "@/lib/db/profiles";
+import { fetchProfileByUsername } from "@/lib/db/supabase-profiles";
 import { notFound } from "next/navigation";
 import { type Metadata } from "next";
 import { getProfileUrl } from "@/lib/site-url";
