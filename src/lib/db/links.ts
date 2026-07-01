@@ -54,7 +54,7 @@ export async function getClickLinkById(linkId: string): Promise<Link | null> {
   const [link] = await db
     .select()
     .from(links)
-    .where(and(eq(links.id, linkId), eq(links.enabled, true)))
+    .where(eq(links.id, linkId))
     .limit(1);
 
   return link ? mapLink(link) : null;
@@ -64,5 +64,11 @@ export async function incrementLinkClick(linkId: string): Promise<void> {
   await db
     .update(links)
     .set({ clickCount: sql`${links.clickCount} + 1` })
-    .where(eq(links.id, linkId));
+    .where(
+      and(
+        eq(links.id, linkId),
+        eq(links.enabled, true),
+        eq(links.kind, "link"),
+      ),
+    );
 }
