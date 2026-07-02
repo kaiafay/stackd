@@ -5,7 +5,7 @@ import {
 } from "@/lib/api/dashboard-auth";
 import {
   type UpdateProfileInput,
-  updateProfileBySupabaseUserId,
+  updateProfileByUserId,
 } from "@/lib/db/profiles";
 
 const PROFILE_FIELDS = [
@@ -80,7 +80,7 @@ export async function PATCH(request: Request) {
     updates.username = body.username as string;
   }
 
-  const result = await updateProfileBySupabaseUserId(auth.userId, updates);
+  const result = await updateProfileByUserId(auth.userId, updates);
 
   if (!result.ok) {
     const status =
