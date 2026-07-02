@@ -1,5 +1,11 @@
-import { requireDashboardProfile } from "@/lib/api/dashboard-auth";
 import {
+  readJsonObject,
+  requireDashboardProfile,
+} from "@/lib/api/dashboard-auth";
+import {
+  deleteBlobAvatar,
+  isBlobAvatarUrl,
+  isUserBlobAvatarUrl,
   uploadAvatarToBlob,
   validateAvatarFile,
 } from "@/lib/blob/avatars";
@@ -51,5 +57,35 @@ export async function POST(request: Request) {
     });
   } catch {
     return Response.json({ error: "upload_failed" }, { status: 500 });
+  }
+}
+
+export async function DELETE(request: Request) {
+  const auth = await requireDashboardProfile();
+  if (!auth.ok) return auth.response;
+
+  const body = await readJsonObject(request);
+  if (!body) {
+    return Response.json({ error: "invalid_body" }, { status: 400 });
+  }
+
+  const url = body.url;
+  if (typeof url !== "string" || !url) {
+    return Response.json({ error: "missing_url" }, { status: 400 });
+  }
+
+  if (!isBlobAvatarUrl(url)) {
+    return new Response(null, { status: 204 });
+  }
+
+  if (!isUserBlobAvatarUrl({ url, userId: auth.userId })) {
+    return Response.json({ error: "forbidden" }, { status: 403 });
+  }
+
+  try {
+    await deleteBlobAvatar(url);
+    return new Response(null, { status: 204 });
+  } catch {
+    return Response.json({ error: "delete_failed" }, { status: 500 });
   }
 }

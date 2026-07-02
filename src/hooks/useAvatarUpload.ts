@@ -50,6 +50,18 @@ async function uploadAvatar(file: File): Promise<{
   }
 }
 
+async function deleteAvatar(url: string): Promise<void> {
+  try {
+    await fetch("/api/dashboard/avatar", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url }),
+    });
+  } catch {
+    // Cleanup is best-effort; a stale Blob is preferable to breaking the saved avatar.
+  }
+}
+
 export function useAvatarUpload(
   profile: Profile,
   onSave: (updated: { avatar_url: string }) => void,
@@ -65,6 +77,7 @@ export function useAvatarUpload(
 
     setUploading(true);
     setError("");
+    const previousAvatarUrl = avatarUrl || profile.avatar_url;
 
     if (!ALLOWED_MIME_TYPES.has(file.type)) {
       setError("Only JPEG, PNG, and WebP images are allowed.");
@@ -100,6 +113,7 @@ export function useAvatarUpload(
       body: { avatar_url: uploadResult.url },
     });
     if (profileResult.error) {
+      await deleteAvatar(uploadResult.url);
       setError(profileResult.error.message);
       e.target.value = "";
       setUploading(false);
@@ -110,6 +124,10 @@ export function useAvatarUpload(
     onSave({ avatar_url: uploadResult.url });
     e.target.value = "";
     setUploading(false);
+
+    if (previousAvatarUrl && previousAvatarUrl !== uploadResult.url) {
+      void deleteAvatar(previousAvatarUrl);
+    }
   }
 
   return { avatarUrl, uploading, error, fileInputRef, handleFileChange };

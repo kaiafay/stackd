@@ -42,8 +42,11 @@ export function buildAvatarPath({
   extension: (typeof AVATAR_MIME_EXTENSIONS)[AvatarMimeType];
   now?: number;
 }): string {
-  const safeUserId = userId.replace(/[^a-zA-Z0-9_-]/g, "_");
-  return `avatars/${safeUserId}/avatar-${now}.${extension}`;
+  return `avatars/${getSafeAvatarUserId(userId)}/avatar-${now}.${extension}`;
+}
+
+export function getSafeAvatarUserId(userId: string): string {
+  return userId.replace(/[^a-zA-Z0-9_-]/g, "_");
 }
 
 export async function uploadAvatarToBlob({
@@ -79,6 +82,23 @@ export function isBlobAvatarUrl(url: string | null | undefined): url is string {
       parsed.hostname.endsWith(".blob.vercel-storage.com") &&
       parsed.pathname.startsWith("/avatars/")
     );
+  } catch {
+    return false;
+  }
+}
+
+export function isUserBlobAvatarUrl({
+  url,
+  userId,
+}: {
+  url: string | null | undefined;
+  userId: string;
+}): boolean {
+  if (!isBlobAvatarUrl(url)) return false;
+
+  try {
+    const parsed = new URL(url);
+    return parsed.pathname.startsWith(`/avatars/${getSafeAvatarUserId(userId)}/`);
   } catch {
     return false;
   }
