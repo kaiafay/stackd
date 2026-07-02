@@ -10,6 +10,7 @@
     "migration:export:supabase": "npx tsx scripts/export-supabase-data.ts",
     "migration:import:neon": "npx tsx scripts/import-neon-data.ts",
     "migration:verify:neon": "npx tsx scripts/verify-neon-data.ts",
+    "migration:migrate-avatars": "npx tsx scripts/migrate-avatars-to-blob.ts",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui"
   },
@@ -26,6 +27,7 @@
     "@supabase/ssr": "^0.10.0",
     "@supabase/supabase-js": "^2.101.1",
     "@vercel/analytics": "^2.0.1",
+    "@vercel/blob": "^2.5.0",
     "drizzle-orm": "^0.45.2",
     "next": "16.2.2",
     "react": "19.2.4",
