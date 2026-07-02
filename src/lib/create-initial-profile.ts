@@ -9,9 +9,17 @@ export type InsertProfileForNewUserResult =
   | { ok: true; profile: Profile }
   | {
       ok: false;
-      error: "invalid" | "reserved" | "taken" | "unknown";
+      error: "invalid" | "reserved" | "taken" | "account_exists" | "unknown";
       message?: string;
     };
+
+type PostgresErrorLike = {
+  code?: unknown;
+  constraint?: unknown;
+  constraint_name?: unknown;
+  detail?: unknown;
+  message?: unknown;
+};
 
 function mapProfile(row: DbProfile): Profile {
   return {
@@ -24,6 +32,28 @@ function mapProfile(row: DbProfile): Profile {
     avatar_url: row.avatarUrl,
     show_social_icons: row.showSocialIcons,
   };
+}
+
+function getUniqueViolationTarget(error: unknown): "username" | "account" | null {
+  if (!error || typeof error !== "object") return null;
+
+  const pgError = error as PostgresErrorLike;
+  if (pgError.code !== "23505") return null;
+
+  const haystack = [
+    pgError.constraint,
+    pgError.constraint_name,
+    pgError.detail,
+    pgError.message,
+  ]
+    .filter((value): value is string => typeof value === "string")
+    .join(" ")
+    .toLowerCase();
+
+  if (haystack.includes("username")) return "username";
+  if (haystack.includes("email") || haystack.includes("user_id")) return "account";
+
+  return null;
 }
 
 /**
@@ -73,13 +103,12 @@ export async function insertProfileForNewUser({
 
     return { ok: true, profile: mapProfile(profile) };
   } catch (error) {
-    if (
-      typeof error === "object" &&
-      error !== null &&
-      "code" in error &&
-      error.code === "23505"
-    ) {
+    const uniqueViolationTarget = getUniqueViolationTarget(error);
+    if (uniqueViolationTarget === "username") {
       return { ok: false, error: "taken" };
+    }
+    if (uniqueViolationTarget === "account") {
+      return { ok: false, error: "account_exists" };
     }
     return {
       ok: false,

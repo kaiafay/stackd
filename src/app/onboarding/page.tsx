@@ -90,6 +90,9 @@ export default function OnboardingPage() {
         case "taken":
           setError("that username is already taken");
           break;
+        case "account_exists":
+          setError("an account already exists for this email");
+          break;
         default:
           setError("couldn't create your profile — try again");
       }

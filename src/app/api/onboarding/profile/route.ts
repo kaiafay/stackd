@@ -49,7 +49,8 @@ export async function POST(request: Request) {
   });
 
   if (!result.ok) {
-    const status = result.error === "taken" ? 409 : 400;
+    const status =
+      result.error === "taken" || result.error === "account_exists" ? 409 : 400;
     return Response.json(
       { error: result.error, message: result.message },
       { status },
