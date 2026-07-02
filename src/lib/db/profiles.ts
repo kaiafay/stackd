@@ -1,6 +1,6 @@
 import "server-only";
 
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { isReserved, normalizeUsername } from "@/lib/username";
@@ -21,6 +21,45 @@ function mapProfile(row: ProfileRow): Profile {
     avatar_url: row.avatarUrl,
     show_social_icons: row.showSocialIcons,
   };
+}
+
+type PostgresErrorLike = {
+  code?: unknown;
+  constraint?: unknown;
+  constraint_name?: unknown;
+  detail?: unknown;
+  message?: unknown;
+};
+
+function normalizeEmail(email: string | null | undefined): string | null {
+  const normalized = email?.trim().toLowerCase();
+  return normalized?.includes("@") ? normalized : null;
+}
+
+function getUniqueViolationTarget(error: unknown): "username" | "account" | null {
+  if (!error || typeof error !== "object") return null;
+
+  const pgError = error as PostgresErrorLike;
+  if (pgError.code !== "23505") return null;
+
+  const haystack = [
+    pgError.constraint,
+    pgError.constraint_name,
+    pgError.detail,
+    pgError.message,
+  ]
+    .filter((value): value is string => typeof value === "string")
+    .join(" ")
+    .toLowerCase();
+
+  if (haystack.includes("username")) return "username";
+  if (haystack.includes("email") || haystack.includes("user_id")) return "account";
+
+  return null;
+}
+
+function isClerkUserId(userId: string): boolean {
+  return userId.startsWith("user_");
 }
 
 export async function getPublicProfileByUsername(
@@ -44,7 +83,7 @@ export async function getPublicProfileByUsername(
   return profile ? mapProfile(profile) : null;
 }
 
-export async function getProfileBySupabaseUserId(
+export async function getProfileByUserId(
   userId: string,
 ): Promise<Profile | null> {
   const [profile] = await db
@@ -59,6 +98,96 @@ export async function getProfileBySupabaseUserId(
   }
 
   return mapProfile(profile);
+}
+
+export async function getProfileBySupabaseUserId(
+  userId: string,
+): Promise<Profile | null> {
+  return getProfileByUserId(userId);
+}
+
+export async function getProfileByEmail(
+  email: string | null | undefined,
+): Promise<Profile | null> {
+  const normalized = normalizeEmail(email);
+  if (!normalized) return null;
+
+  const [profile] = await db
+    .select()
+    .from(profiles)
+    .where(sql`lower(${profiles.email}) = ${normalized}`)
+    .limit(1);
+
+  return profile ? mapProfile(profile) : null;
+}
+
+export type ClaimProfileByEmailResult =
+  | { ok: true; profile: Profile; claimed: boolean }
+  | {
+      ok: false;
+      error: "missing_email" | "not_found" | "conflict" | "account_exists" | "unknown";
+      message?: string;
+    };
+
+export async function claimProfileByEmailForUserId({
+  userId,
+  email,
+}: {
+  userId: string;
+  email: string | null | undefined;
+}): Promise<ClaimProfileByEmailResult> {
+  const normalized = normalizeEmail(email);
+  if (!normalized) {
+    return { ok: false, error: "missing_email" };
+  }
+
+  try {
+    const [claimedProfile] = await db
+      .update(profiles)
+      .set({ userId })
+      .where(
+        sql`lower(${profiles.email}) = ${normalized} and left(${profiles.userId}, 5) <> 'user_'`,
+      )
+      .returning();
+
+    if (claimedProfile) {
+      return {
+        ok: true,
+        profile: mapProfile(claimedProfile),
+        claimed: true,
+      };
+    }
+
+    const existingProfile = await getProfileByEmail(normalized);
+    if (!existingProfile) {
+      return { ok: false, error: "not_found" };
+    }
+
+    if (existingProfile.user_id === userId) {
+      return {
+        ok: true,
+        profile: existingProfile,
+        claimed: false,
+      };
+    }
+
+    if (isClerkUserId(existingProfile.user_id)) {
+      return { ok: false, error: "conflict" };
+    }
+
+    return { ok: false, error: "conflict" };
+  } catch (error) {
+    const uniqueViolationTarget = getUniqueViolationTarget(error);
+    if (uniqueViolationTarget === "account") {
+      return { ok: false, error: "account_exists" };
+    }
+
+    return {
+      ok: false,
+      error: "unknown",
+      message: error instanceof Error ? error.message : undefined,
+    };
+  }
 }
 
 export type UpdateProfileInput = {
@@ -79,6 +208,13 @@ export type UpdateProfileResult =
     };
 
 export async function updateProfileBySupabaseUserId(
+  userId: string,
+  input: UpdateProfileInput,
+): Promise<UpdateProfileResult> {
+  return updateProfileByUserId(userId, input);
+}
+
+export async function updateProfileByUserId(
   userId: string,
   input: UpdateProfileInput,
 ): Promise<UpdateProfileResult> {
@@ -117,7 +253,7 @@ export async function updateProfileBySupabaseUserId(
   }
 
   if (Object.keys(updates).length === 0) {
-    const profile = await getProfileBySupabaseUserId(userId);
+    const profile = await getProfileByUserId(userId);
     return profile ? { ok: true, profile } : { ok: false, error: "not_found" };
   }
 
@@ -134,12 +270,7 @@ export async function updateProfileBySupabaseUserId(
 
     return { ok: true, profile: mapProfile(profile) };
   } catch (error) {
-    if (
-      typeof error === "object" &&
-      error !== null &&
-      "code" in error &&
-      error.code === "23505"
-    ) {
+    if (getUniqueViolationTarget(error) === "username") {
       return { ok: false, error: "taken" };
     }
     return {
@@ -148,4 +279,13 @@ export async function updateProfileBySupabaseUserId(
       message: error instanceof Error ? error.message : undefined,
     };
   }
+}
+
+export async function deleteProfileByUserId(userId: string): Promise<boolean> {
+  const deleted = await db
+    .delete(profiles)
+    .where(eq(profiles.userId, userId))
+    .returning({ id: profiles.id });
+
+  return deleted.length > 0;
 }

@@ -56,6 +56,11 @@ function getUniqueViolationTarget(error: unknown): "username" | "account" | null
   return null;
 }
 
+function normalizeEmail(email: string | null | undefined): string | null {
+  const normalized = email?.trim().toLowerCase();
+  return normalized?.includes("@") ? normalized : null;
+}
+
 /**
  * Inserts a first-time profile for the signed-in user. Does not silently
  * change the username on unique violations — callers should show "taken."
@@ -77,8 +82,9 @@ export async function insertProfileForNewUser({
     return { ok: false, error: "reserved" };
   }
 
-  const localFromEmail = email?.includes("@")
-    ? email.split("@")[0]?.trim()
+  const normalizedEmail = normalizeEmail(email);
+  const localFromEmail = normalizedEmail
+    ? normalizedEmail.split("@")[0]?.trim()
     : null;
   const display_name = localFromEmail || normalized;
 
@@ -87,7 +93,7 @@ export async function insertProfileForNewUser({
       .insert(profiles)
       .values({
         userId,
-        email: email ?? null,
+        email: normalizedEmail,
         username: normalized,
         displayName: display_name,
         bio: null,
