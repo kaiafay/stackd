@@ -3,7 +3,10 @@ import {
   rejectUnexpectedFields,
   requireDashboardProfile,
 } from "@/lib/api/dashboard-auth";
-import { updateProfileBySupabaseUserId } from "@/lib/db/profiles";
+import {
+  type UpdateProfileInput,
+  updateProfileBySupabaseUserId,
+} from "@/lib/db/profiles";
 
 const PROFILE_FIELDS = [
   "display_name",
@@ -57,15 +60,27 @@ export async function PATCH(request: Request) {
     return Response.json({ error: "invalid" }, { status: 400 });
   }
 
-  const result = await updateProfileBySupabaseUserId(auth.userId, {
-    display_name: optionalStringOrNull(body, "display_name"),
-    bio: optionalStringOrNull(body, "bio"),
-    theme: typeof body.theme === "string" ? body.theme : undefined,
-    show_social_icons:
-      typeof body.show_social_icons === "boolean" ? body.show_social_icons : undefined,
-    username: typeof body.username === "string" ? body.username : undefined,
-    avatar_url: optionalStringOrNull(body, "avatar_url"),
-  });
+  const updates: UpdateProfileInput = {};
+  if ("display_name" in body) {
+    updates.display_name = optionalStringOrNull(body, "display_name");
+  }
+  if ("bio" in body) {
+    updates.bio = optionalStringOrNull(body, "bio");
+  }
+  if ("avatar_url" in body) {
+    updates.avatar_url = optionalStringOrNull(body, "avatar_url");
+  }
+  if ("theme" in body) {
+    updates.theme = body.theme as string;
+  }
+  if ("show_social_icons" in body) {
+    updates.show_social_icons = body.show_social_icons as boolean;
+  }
+  if ("username" in body) {
+    updates.username = body.username as string;
+  }
+
+  const result = await updateProfileBySupabaseUserId(auth.userId, updates);
 
   if (!result.ok) {
     const status =
