@@ -1,60 +1,58 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
-import { createClient } from "@/lib/supabase/client";
+import { useState, useEffect } from "react";
+import { fetchJson } from "@/lib/client-api";
 import type { Link } from "@/types";
-
-function normalizeUrl(url: string): string {
-  const trimmed = url.trim();
-  if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
-    return `https://${trimmed}`;
-  }
-  return trimmed;
-}
 
 export function useLinks(profileId: string) {
   const [links, setLinks] = useState<Link[]>([]);
   const [loading, setLoading] = useState(true);
-  const supabaseRef = useRef(createClient());
-  const supabase = supabaseRef.current;
 
   useEffect(() => {
-    if (!profileId) return;
+    if (!profileId) {
+      let cancelled = false;
+      Promise.resolve().then(() => {
+        if (!cancelled) {
+          setLinks([]);
+          setLoading(false);
+        }
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+    let cancelled = false;
     async function fetchLinks() {
       setLoading(true);
-      const { data } = await supabase
-        .from("links")
-        .select("*")
-        .eq("profile_id", profileId)
-        .order("order_index");
-      setLinks(data ?? []);
-      setLoading(false);
+      const result = await fetchJson<{ links: Link[] }>("/api/dashboard/links");
+      if (!cancelled) {
+        setLinks(result.data?.links ?? []);
+        setLoading(false);
+      }
     }
     fetchLinks();
+    return () => {
+      cancelled = true;
+    };
   }, [profileId]);
 
   async function addLink(title: string, url: string): Promise<{ error: Error | null }> {
-    const order_index = links.length;
-    const normalized = normalizeUrl(url);
-    const { data, error } = await supabase
-      .from("links")
-      .insert({ profile_id: profileId, title, url: normalized, order_index, kind: "link" })
-      .select()
-      .single();
-    if (error) return { error };
-    if (data) setLinks((prev) => [...prev, data]);
+    const result = await fetchJson<{ link: Link }>("/api/dashboard/links", {
+      method: "POST",
+      body: { title, url, kind: "link" },
+    });
+    if (result.error) return { error: new Error(result.error.message) };
+    setLinks((prev) => [...prev, result.data.link]);
     return { error: null };
   }
 
   async function addSection(): Promise<{ error: Error | null }> {
-    const order_index = links.length;
-    const { data, error } = await supabase
-      .from("links")
-      .insert({ profile_id: profileId, title: "New Section", kind: "section", order_index })
-      .select()
-      .single();
-    if (error) return { error };
-    if (data) setLinks((prev) => [...prev, data]);
+    const result = await fetchJson<{ link: Link }>("/api/dashboard/links", {
+      method: "POST",
+      body: { title: "New Section", kind: "section" },
+    });
+    if (result.error) return { error: new Error(result.error.message) };
+    setLinks((prev) => [...prev, result.data.link]);
     return { error: null };
   }
 
@@ -62,32 +60,36 @@ export function useLinks(profileId: string) {
     id: string,
     updates: Partial<Pick<Link, "title" | "subtitle" | "url" | "enabled">>,
   ): Promise<{ error: { message: string } | null }> {
-    const normalized = updates.url
-      ? { ...updates, url: normalizeUrl(updates.url) }
-      : updates;
-    const { data, error } = await supabase
-      .from("links")
-      .update(normalized)
-      .eq("id", id)
-      .select()
-      .single();
-    if (data) setLinks((prev) => prev.map((l) => (l.id === id ? data : l)));
-    return { error: error ?? null };
+    const result = await fetchJson<{ link: Link }>(`/api/dashboard/links/${id}`, {
+      method: "PATCH",
+      body: updates,
+    });
+    if (result.data) {
+      setLinks((prev) => prev.map((l) => (l.id === id ? result.data.link : l)));
+    }
+    return { error: result.error };
   }
 
   async function deleteLink(id: string): Promise<{ error: { message: string } | null }> {
-    const { error } = await supabase.from("links").delete().eq("id", id);
-    if (!error) setLinks((prev) => prev.filter((l) => l.id !== id));
-    return { error: error ?? null };
+    const result = await fetchJson<null>(`/api/dashboard/links/${id}`, {
+      method: "DELETE",
+    });
+    if (!result.error) setLinks((prev) => prev.filter((l) => l.id !== id));
+    return { error: result.error };
   }
 
   async function reorderLinks(reordered: Link[]) {
     const previous = links;
     setLinks(reordered);
-    const { error } = await supabase
-      .from("links")
-      .upsert(reordered.map((l, i) => ({ ...l, order_index: i })));
-    if (error) setLinks(previous);
+    const result = await fetchJson<{ links: Link[] }>("/api/dashboard/links/reorder", {
+      method: "PATCH",
+      body: { orderedIds: reordered.map((link) => link.id) },
+    });
+    if (result.error) {
+      setLinks(previous);
+    } else {
+      setLinks(result.data.links);
+    }
   }
 
   return { links, loading, addLink, addSection, updateLink, deleteLink, reorderLinks };

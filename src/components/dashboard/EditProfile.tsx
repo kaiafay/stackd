@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useRef } from "react";
-import { createClient } from "@/lib/supabase/client";
+import { useState } from "react";
+import { fetchJson } from "@/lib/client-api";
 import { useAvatarUpload } from "@/hooks/useAvatarUpload";
 import type { Profile, Link } from "@/types";
 import { inputStyle, sectionLabelStyle } from "@/styles/shared";
@@ -22,8 +22,6 @@ export default function EditProfile({ profile, onSave, links }: Props) {
   const [dnError, setDnError] = useState("");
   const [bioSaved, setBioSaved] = useState(false);
   const [bioError, setBioError] = useState("");
-  const supabaseRef = useRef(createClient());
-  const supabase = supabaseRef.current;
 
   const { avatarUrl, uploading, error: avatarError, fileInputRef, handleFileChange } =
     useAvatarUpload(profile, (updated) => onSave(updated));
@@ -35,30 +33,30 @@ export default function EditProfile({ profile, onSave, links }: Props) {
 
   async function saveDisplayName() {
     setDnError("");
-    const { error } = await supabase
-      .from("profiles")
-      .update({ display_name: displayName })
-      .eq("id", profile.id);
-    if (error) {
-      setDnError(error.message);
+    const result = await fetchJson<{ profile: Profile }>("/api/dashboard/profile", {
+      method: "PATCH",
+      body: { display_name: displayName },
+    });
+    if (result.error) {
+      setDnError(result.error.message);
     } else {
       setEditingDisplayName(false);
-      onSave({ display_name: displayName });
+      onSave({ display_name: result.data.profile.display_name });
       flashSaved(setDnSaved);
     }
   }
 
   async function saveBio() {
     setBioError("");
-    const { error } = await supabase
-      .from("profiles")
-      .update({ bio })
-      .eq("id", profile.id);
-    if (error) {
-      setBioError(error.message);
+    const result = await fetchJson<{ profile: Profile }>("/api/dashboard/profile", {
+      method: "PATCH",
+      body: { bio },
+    });
+    if (result.error) {
+      setBioError(result.error.message);
     } else {
       setEditingBio(false);
-      onSave({ bio });
+      onSave({ bio: result.data.profile.bio });
       flashSaved(setBioSaved);
     }
   }

@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/server";
+import { getClickLinkById, incrementLinkClick } from "@/lib/db/links";
 import { redirect } from "next/navigation";
 
 export async function GET(
@@ -6,15 +6,11 @@ export async function GET(
   { params }: { params: Promise<{ linkId: string }> },
 ) {
   const { linkId } = await params;
-  const supabase = await createClient();
+  const link = await getClickLinkById(linkId);
 
-  const { data: link } = await supabase
-    .from("links")
-    .select("url, kind")
-    .eq("id", linkId)
-    .single();
-
-  if (!link) redirect("/");
+  if (!link || !link.enabled) {
+    return new Response("Not Found", { status: 404 });
+  }
 
   if (link.kind === "section" || !link.url) {
     return new Response("Bad Request", { status: 400 });
@@ -32,12 +28,7 @@ export async function GET(
   }
 
   // Atomic server-side increment — no read-modify-write race.
-  // Requires a Supabase function:
-  //   create or replace function increment_link_click(link_id uuid)
-  //   returns void language sql as $$
-  //     update links set click_count = click_count + 1 where id = link_id;
-  //   $$;
-  await supabase.rpc("increment_link_click", { link_id: linkId });
+  await incrementLinkClick(linkId);
 
   // redirect() throws internally in Next.js, so the update above must be
   // awaited before this line — not after.

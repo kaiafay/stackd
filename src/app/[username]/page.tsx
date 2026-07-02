@@ -1,6 +1,6 @@
 import { cache } from "react";
-import { createClient } from "@/lib/supabase/server";
-import { fetchProfileByUsername } from "@/lib/db/profiles";
+import { getPublicLinksForProfile } from "@/lib/db/links";
+import { getPublicProfileByUsername } from "@/lib/db/profiles";
 import { notFound } from "next/navigation";
 import { type Metadata } from "next";
 import { getProfileUrl } from "@/lib/site-url";
@@ -11,8 +11,7 @@ import ProfileShareButton from "@/components/ProfileShareButton";
 // Cached per-request so multiple RSC passes with the same username don't
 // issue duplicate DB round-trips.
 const getProfile = cache(async (username: string) => {
-  const supabase = await createClient();
-  return fetchProfileByUsername(supabase, username);
+  return getPublicProfileByUsername(username);
 });
 
 export async function generateMetadata({
@@ -52,17 +51,11 @@ export default async function ProfilePage({
   params: Promise<{ username: string }>;
 }) {
   const { username } = await params;
-  const supabase = await createClient();
 
   const profile = await getProfile(username);
   if (!profile) notFound();
 
-  const { data: links } = await supabase
-    .from("links")
-    .select("*")
-    .eq("profile_id", profile.id)
-    .or("enabled.eq.true,kind.eq.section")
-    .order("order_index");
+  const links = await getPublicLinksForProfile(profile.id);
 
   const themeAttr = profile.theme === "default" ? "" : profile.theme;
   const shareUrl = getProfileUrl(profile.username);

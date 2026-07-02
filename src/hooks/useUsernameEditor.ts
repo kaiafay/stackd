@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
-import { createClient } from "@/lib/supabase/client";
+import { fetchJson } from "@/lib/client-api";
 import { isReserved, normalizeUsername } from "@/lib/username";
 import type { Profile } from "@/types";
 
@@ -15,8 +15,6 @@ export function useUsernameEditor(
   const [error, setError] = useState("");
   const emptyWarned = useRef(false);
   const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const supabaseRef = useRef(createClient());
-  const supabase = supabaseRef.current;
 
   // Clean up the flash timer on unmount.
   useEffect(() => {
@@ -61,14 +59,14 @@ export function useUsernameEditor(
 
     if (!profile) return;
 
-    const { error: dbError } = await supabase
-      .from("profiles")
-      .update({ username: normalized })
-      .eq("id", profile.id);
+    const result = await fetchJson<{ profile: Profile }>("/api/dashboard/profile", {
+      method: "PATCH",
+      body: { username: normalized },
+    });
 
-    if (dbError) {
+    if (result.error) {
       setError(
-        dbError.code === "23505"
+        result.error.code === "taken"
           ? "that username is already taken"
           : "couldn't save username — try again",
       );
