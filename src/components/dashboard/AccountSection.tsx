@@ -307,6 +307,8 @@ export default function AccountSection({
               avatar. Type <strong>{profile.username}</strong> to confirm.
             </p>
             <input
+              aria-label="Type your username to confirm account deletion"
+              autoFocus
               style={inputStyle}
               type="text"
               value={deleteConfirmation}
