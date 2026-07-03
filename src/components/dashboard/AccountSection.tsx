@@ -10,6 +10,7 @@ type Props = {
   onUsernameChange: (username: string) => void;
   showSocialIcons: boolean;
   onToggleSocialIcons: () => void;
+  onDeleteAccount: () => Promise<{ error: string | null }>;
 };
 
 export default function AccountSection({
@@ -17,11 +18,16 @@ export default function AccountSection({
   onUsernameChange,
   showSocialIcons,
   onToggleSocialIcons,
+  onDeleteAccount,
 }: Props) {
   const { value, editing, saved, error, startEditing, handleChange, save } =
     useUsernameEditor(profile, onUsernameChange);
 
   const [copied, setCopied] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleteConfirmation, setDeleteConfirmation] = useState("");
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -37,6 +43,25 @@ export default function AccountSection({
       if (copiedTimer.current) clearTimeout(copiedTimer.current);
       copiedTimer.current = setTimeout(() => setCopied(false), 2000);
     }).catch(() => {});
+  }
+
+  async function handleDeleteAccount() {
+    if (deleteConfirmation !== profile.username || deletingAccount) return;
+
+    setDeletingAccount(true);
+    setDeleteError("");
+
+    const { error } = await onDeleteAccount();
+    if (error) {
+      setDeleteError(error);
+      setDeletingAccount(false);
+    }
+  }
+
+  function cancelDeleteAccount() {
+    setConfirmingDelete(false);
+    setDeleteConfirmation("");
+    setDeleteError("");
   }
 
   const sectionLabel = {
@@ -229,6 +254,123 @@ export default function AccountSection({
             </div>
           </div>
         </div>
+      </div>
+
+      <div
+        style={{
+          borderTop: "1px solid var(--divider)",
+          marginTop: "24px",
+          paddingTop: "20px",
+        }}
+      >
+        <div
+          style={{
+            fontSize: "11px",
+            fontWeight: 600,
+            letterSpacing: "0.8px",
+            textTransform: "uppercase",
+            color: "var(--muted)",
+            marginBottom: "8px",
+          }}
+        >
+          Danger zone
+        </div>
+
+        {!confirmingDelete ? (
+          <button
+            onClick={() => setConfirmingDelete(true)}
+            style={{
+              fontSize: "12px",
+              fontWeight: 500,
+              fontFamily: "Metropolis, sans-serif",
+              color: "var(--error)",
+              background: "none",
+              border: "1px solid var(--error)",
+              borderRadius: "4px",
+              padding: "7px 14px",
+              cursor: "pointer",
+            }}
+          >
+            Delete account
+          </button>
+        ) : (
+          <div>
+            <p
+              style={{
+                fontSize: "12px",
+                color: "var(--text)",
+                lineHeight: 1.5,
+                margin: "0 0 10px",
+              }}
+            >
+              This permanently deletes your account, public profile, links, and
+              avatar. Type <strong>{profile.username}</strong> to confirm.
+            </p>
+            <input
+              style={inputStyle}
+              type="text"
+              value={deleteConfirmation}
+              onChange={(event) => setDeleteConfirmation(event.target.value)}
+              placeholder={profile.username}
+              disabled={deletingAccount}
+            />
+            <div style={{ display: "flex", gap: "8px", marginTop: "10px" }}>
+              <button
+                onClick={handleDeleteAccount}
+                disabled={
+                  deletingAccount || deleteConfirmation !== profile.username
+                }
+                style={{
+                  fontSize: "12px",
+                  fontWeight: 500,
+                  fontFamily: "Metropolis, sans-serif",
+                  color: "var(--bg)",
+                  backgroundColor:
+                    deletingAccount || deleteConfirmation !== profile.username
+                      ? "var(--divider)"
+                      : "var(--error)",
+                  border: "none",
+                  borderRadius: "4px",
+                  padding: "7px 14px",
+                  cursor:
+                    deletingAccount || deleteConfirmation !== profile.username
+                      ? "not-allowed"
+                      : "pointer",
+                }}
+              >
+                {deletingAccount ? "Deleting..." : "Delete permanently"}
+              </button>
+              <button
+                onClick={cancelDeleteAccount}
+                disabled={deletingAccount}
+                style={{
+                  fontSize: "12px",
+                  fontWeight: 500,
+                  fontFamily: "Metropolis, sans-serif",
+                  color: "var(--muted)",
+                  background: "none",
+                  border: "1px solid var(--divider)",
+                  borderRadius: "4px",
+                  padding: "7px 14px",
+                  cursor: deletingAccount ? "not-allowed" : "pointer",
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+            {deleteError && (
+              <p
+                style={{
+                  fontSize: "11px",
+                  color: "var(--error)",
+                  margin: "8px 0 0",
+                }}
+              >
+                {deleteError}
+              </p>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

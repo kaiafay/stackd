@@ -46,6 +46,35 @@ export default function DashboardPage() {
     setAdding(false);
   }
 
+  async function handleDeleteAccount() {
+    try {
+      const response = await fetch("/api/account", {
+        method: "DELETE",
+      });
+
+      if (response.status === 401) {
+        document.documentElement.removeAttribute("data-theme");
+        router.replace("/login");
+        return { error: null };
+      }
+
+      if (!response.ok && response.status !== 202) {
+        return {
+          error:
+            "We couldn't delete your account. Please try again in a moment.",
+        };
+      }
+
+      document.documentElement.removeAttribute("data-theme");
+      window.location.assign("/login");
+      return { error: null };
+    } catch {
+      return {
+        error: "We couldn't reach the server. Please check your connection and try again.",
+      };
+    }
+  }
+
   if (profileError) {
     return (
       <main
@@ -303,6 +332,7 @@ export default function DashboardPage() {
         }
         showSocialIcons={showSocialIcons}
         onToggleSocialIcons={handleToggleSocialIcons}
+        onDeleteAccount={handleDeleteAccount}
       />
     </main>
   );
