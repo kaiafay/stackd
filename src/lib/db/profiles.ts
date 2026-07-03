@@ -100,12 +100,6 @@ export async function getProfileByUserId(
   return mapProfile(profile);
 }
 
-export async function getProfileBySupabaseUserId(
-  userId: string,
-): Promise<Profile | null> {
-  return getProfileByUserId(userId);
-}
-
 export async function getProfileByEmail(
   email: string | null | undefined,
 ): Promise<Profile | null> {
@@ -206,13 +200,6 @@ export type UpdateProfileResult =
       error: "invalid" | "reserved" | "taken" | "not_found" | "unknown";
       message?: string;
     };
-
-export async function updateProfileBySupabaseUserId(
-  userId: string,
-  input: UpdateProfileInput,
-): Promise<UpdateProfileResult> {
-  return updateProfileByUserId(userId, input);
-}
 
 export async function updateProfileByUserId(
   userId: string,
