@@ -1,7 +1,7 @@
 import "server-only";
 
-import { getCurrentSupabaseUser } from "@/lib/auth/supabase-user";
-import { getProfileBySupabaseUserId } from "@/lib/db/profiles";
+import { getCurrentClerkUserId } from "@/lib/auth/clerk-user";
+import { getProfileByUserId } from "@/lib/db/profiles";
 import type { Profile } from "@/types";
 
 export type DashboardAuthResult =
@@ -9,7 +9,7 @@ export type DashboardAuthResult =
   | { ok: false; response: Response };
 
 export async function requireDashboardProfile(): Promise<DashboardAuthResult> {
-  const currentUser = await getCurrentSupabaseUser();
+  const currentUser = await getCurrentClerkUserId();
 
   if (!currentUser.authenticated) {
     return {
@@ -18,7 +18,7 @@ export async function requireDashboardProfile(): Promise<DashboardAuthResult> {
     };
   }
 
-  const profile = await getProfileBySupabaseUserId(currentUser.user.id);
+  const profile = await getProfileByUserId(currentUser.userId);
 
   if (!profile) {
     return {
@@ -27,7 +27,7 @@ export async function requireDashboardProfile(): Promise<DashboardAuthResult> {
     };
   }
 
-  return { ok: true, profile, userId: currentUser.user.id };
+  return { ok: true, profile, userId: currentUser.userId };
 }
 
 export async function readJsonObject(

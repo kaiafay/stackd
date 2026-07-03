@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useClerk } from "@clerk/nextjs";
 import { useLinks } from "@/hooks/useLinks";
 import { useProfile } from "@/hooks/useProfile";
 import LinkList from "@/components/dashboard/LinkList";
@@ -12,6 +13,7 @@ import { inputStyle, sectionLabelStyle } from "@/styles/shared";
 
 export default function DashboardPage() {
   const router = useRouter();
+  const { signOut } = useClerk();
   const {
     profile,
     setProfile,
@@ -119,8 +121,7 @@ export default function DashboardPage() {
           </button>
           <button
             onClick={async () => {
-              const { createClient } = await import("@/lib/supabase/client");
-              await createClient().auth.signOut();
+              await signOut();
               document.documentElement.removeAttribute("data-theme");
               router.push("/login");
             }}

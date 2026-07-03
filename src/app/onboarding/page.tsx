@@ -1,13 +1,14 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import { useAuth } from "@clerk/nextjs";
 import { useRouter } from "next/navigation";
 import { fetchJson } from "@/lib/client-api";
-import { createClient } from "@/lib/supabase/client";
 import type { Profile } from "@/types";
 
 export default function OnboardingPage() {
   const router = useRouter();
+  const { isLoaded, isSignedIn } = useAuth();
   const [ready, setReady] = useState(false);
   const [username, setUsername] = useState("");
   const [loading, setLoading] = useState(false);
@@ -18,15 +19,12 @@ export default function OnboardingPage() {
   }, []);
 
   useEffect(() => {
+    if (!isLoaded) return;
+
     let cancelled = false;
-    const supabase = createClient();
 
     async function run() {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (cancelled) return;
-      if (!user) {
+      if (!isSignedIn) {
         router.replace("/login");
         return;
       }
@@ -56,7 +54,7 @@ export default function OnboardingPage() {
     return () => {
       cancelled = true;
     };
-  }, [router]);
+  }, [isLoaded, isSignedIn, router]);
 
   async function handleSubmit() {
     setError("");
@@ -92,6 +90,12 @@ export default function OnboardingPage() {
           break;
         case "account_exists":
           setError("an account already exists for this email");
+          break;
+        case "conflict":
+          setError("this email is already linked to another account");
+          break;
+        case "missing_email":
+          setError("verify your email before continuing");
           break;
         default:
           setError("couldn't create your profile — try again");

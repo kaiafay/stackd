@@ -1,6 +1,13 @@
-import { getCurrentSupabaseUser } from "@/lib/auth/supabase-user";
-import { getProfileBySupabaseUserId } from "@/lib/db/profiles";
+import {
+  getCurrentClerkUser,
+  getCurrentClerkUserId,
+} from "@/lib/auth/clerk-user";
 import { insertProfileForNewUser } from "@/lib/create-initial-profile";
+import {
+  claimProfileByEmailForUserId,
+  getProfileByUserId,
+  type ClaimProfileByEmailResult,
+} from "@/lib/db/profiles";
 
 async function readJsonObject(
   request: Request,
@@ -16,18 +23,32 @@ async function readJsonObject(
   }
 }
 
+function claimErrorResponse(result: Exclude<ClaimProfileByEmailResult, { ok: true }>) {
+  const status =
+    result.error === "conflict" || result.error === "account_exists"
+      ? 409
+      : result.error === "missing_email"
+        ? 400
+        : 500;
+
+  return Response.json(
+    { error: result.error, message: result.message },
+    { status },
+  );
+}
+
 export async function GET() {
-  const currentUser = await getCurrentSupabaseUser();
+  const currentUser = await getCurrentClerkUserId();
   if (!currentUser.authenticated) {
     return Response.json({ error: "unauthenticated" }, { status: 401 });
   }
 
-  const profile = await getProfileBySupabaseUserId(currentUser.user.id);
-  return Response.json({ profile });
+  const existingProfile = await getProfileByUserId(currentUser.userId);
+  return Response.json({ profile: existingProfile ?? null });
 }
 
 export async function POST(request: Request) {
-  const currentUser = await getCurrentSupabaseUser();
+  const currentUser = await getCurrentClerkUser();
   if (!currentUser.authenticated) {
     return Response.json({ error: "unauthenticated" }, { status: 401 });
   }
@@ -37,9 +58,22 @@ export async function POST(request: Request) {
     return Response.json({ error: "invalid" }, { status: 400 });
   }
 
-  const existingProfile = await getProfileBySupabaseUserId(currentUser.user.id);
+  const existingProfile = await getProfileByUserId(currentUser.user.id);
   if (existingProfile) {
     return Response.json({ profile: existingProfile }, { status: 200 });
+  }
+
+  const claimResult = await claimProfileByEmailForUserId({
+    userId: currentUser.user.id,
+    email: currentUser.user.email,
+  });
+
+  if (claimResult.ok) {
+    return Response.json({ profile: claimResult.profile }, { status: 200 });
+  }
+
+  if (claimResult.error !== "not_found") {
+    return claimErrorResponse(claimResult);
   }
 
   const result = await insertProfileForNewUser({
