@@ -91,6 +91,9 @@ export default function OnboardingPage() {
         case "account_exists":
           setError("an account already exists for this email");
           break;
+        case "conflict":
+          setError("this email is already linked to another account");
+          break;
         case "missing_email":
           setError("verify your email before continuing");
           break;
