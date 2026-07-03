@@ -121,9 +121,8 @@ export default function DashboardPage() {
           </button>
           <button
             onClick={async () => {
-              await signOut();
               document.documentElement.removeAttribute("data-theme");
-              router.push("/login");
+              await signOut({ redirectUrl: "/login" });
             }}
             style={{
               fontSize: "12px",
