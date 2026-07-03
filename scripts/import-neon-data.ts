@@ -34,6 +34,9 @@ type ExportedLink = {
 
 const dataDir = path.join(process.cwd(), ".migration-data");
 
+// Historical one-off migration helper from the Supabase-to-Neon cutover.
+// Not used by app runtime or CI.
+
 function parseTimestamp(value: string | null, label: string): Date {
   if (!value) {
     throw new Error(`${label} is missing created_at`);
