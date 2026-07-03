@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import { createClient } from "@/lib/supabase/client";
+import { useAuth } from "@clerk/nextjs";
 import { fetchJson } from "@/lib/client-api";
 import { isValidTheme } from "@/types";
 import type { Profile, Theme } from "@/types";
@@ -26,16 +26,20 @@ export function useProfile({
 }: UseProfileOptions) {
   const onUnauthenticatedRef = useRef(onUnauthenticated);
   const onMissingProfileRef = useRef(onMissingProfile);
-  onUnauthenticatedRef.current = onUnauthenticated;
-  onMissingProfileRef.current = onMissingProfile;
   const [profile, setProfile] = useState<Profile | null>(null);
   const [profileError, setProfileError] = useState(false);
   const [theme, setTheme] = useState<Theme>("default");
   const [showSocialIcons, setShowSocialIcons] = useState(false);
-  const supabaseRef = useRef(createClient());
-  const supabase = supabaseRef.current;
+  const { isLoaded, isSignedIn } = useAuth();
 
   useEffect(() => {
+    onUnauthenticatedRef.current = onUnauthenticated;
+    onMissingProfileRef.current = onMissingProfile;
+  }, [onUnauthenticated, onMissingProfile]);
+
+  useEffect(() => {
+    if (!isLoaded) return;
+
     async function fetchProfile() {
       try {
         const result = await fetchJson<{ profile: Profile }>("/api/dashboard/profile");
@@ -63,32 +67,13 @@ export function useProfile({
       }
     }
 
-    // Initial auth check.
-    supabase.auth.getUser().then(({ data: { user } }) => {
-      if (!user) {
-        onUnauthenticatedRef.current();
-      } else {
-        fetchProfile();
-      }
-    });
+    if (!isSignedIn) {
+      onUnauthenticatedRef.current();
+      return;
+    }
 
-    // Also re-fetch when the session changes mid-session (fixes empty-deps race).
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === "SIGNED_OUT" || !session?.user) {
-        setProfile(null);
-        onUnauthenticatedRef.current();
-      } else if (event === "SIGNED_IN" && session.user) {
-        fetchProfile();
-      }
-    });
-
-    return () => {
-      subscription.unsubscribe();
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    void fetchProfile();
+  }, [isLoaded, isSignedIn]);
 
   async function handleThemeChange(newTheme: Theme) {
     if (!profile) return;
@@ -131,7 +116,7 @@ export function useProfile({
   }
 
   return {
-    profile,
+    profile: isLoaded && isSignedIn ? profile : null,
     setProfile,
     profileError,
     theme,

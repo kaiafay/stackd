@@ -1,8 +1,9 @@
 "use client";
 
 import { Suspense, useState } from "react";
+import { useSignIn, useSignUp } from "@clerk/nextjs/legacy";
+import { isClerkAPIResponseError } from "@clerk/nextjs/errors";
 import { useSearchParams, useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
 import { getBrowserSiteOrigin } from "@/lib/site-url";
 
 const MIN_PASSWORD_LENGTH = 8;
@@ -14,18 +15,23 @@ const URL_ERROR_MESSAGES: Record<string, string> = {
   oauth: "Sign-in was cancelled or failed. Please try again.",
 };
 
-/** Friendly copy for common Supabase Auth error strings (substring match). */
+/** Friendly copy for common Clerk auth error strings (substring match). */
 function mapAuthErrorMessage(message: string): string {
   const m = message.toLowerCase();
-  if (m.includes("invalid login credentials")) {
-    return "Invalid email or password. Try again or use a magic link.";
+  if (
+    m.includes("invalid password") ||
+    m.includes("incorrect password") ||
+    m.includes("couldn't find your account")
+  ) {
+    return "Invalid email or password.";
   }
-  if (m.includes("email not confirmed")) {
-    return "Confirm your email before signing in, or use the link we sent you.";
+  if (m.includes("verification") || m.includes("verify")) {
+    return "Check your email and enter the verification code to continue.";
   }
   if (
-    m.includes("user already registered") ||
-    m.includes("already been registered")
+    m.includes("already exists") ||
+    m.includes("already been taken") ||
+    m.includes("identifier")
   ) {
     return "An account with this email already exists. Sign in instead.";
   }
@@ -39,6 +45,17 @@ function mapAuthErrorMessage(message: string): string {
     return "Password is too weak. Try a longer, more varied password.";
   }
   return message;
+}
+
+function getAuthErrorMessage(error: unknown): string {
+  if (isClerkAPIResponseError(error)) {
+    const message = error.errors[0]?.longMessage ?? error.errors[0]?.message;
+    if (message) return mapAuthErrorMessage(message);
+  }
+  if (error instanceof Error) {
+    return mapAuthErrorMessage(error.message);
+  }
+  return "Something went wrong. Please try again.";
 }
 
 function LoginErrorMessage() {
@@ -62,14 +79,24 @@ function LoginErrorMessage() {
 }
 
 type AuthTab = "sign-in" | "sign-up";
-type SignInMethod = "password" | "magic";
 
 function LoginInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const {
+    isLoaded: signInLoaded,
+    signIn,
+    setActive: setSignInActive,
+  } = useSignIn();
+  const {
+    isLoaded: signUpLoaded,
+    signUp,
+    setActive: setSignUpActive,
+  } = useSignUp();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [verificationCode, setVerificationCode] = useState("");
   const authTab: AuthTab =
     searchParams.get("tab") === "sign-up" ? "sign-up" : "sign-in";
 
@@ -80,66 +107,66 @@ function LoginInner() {
     router.replace(q ? `/login?${q}` : "/login");
   }
 
-  const [signInMethod, setSignInMethod] = useState<SignInMethod>("password");
-  const [submitted, setSubmitted] = useState(false);
-  const [signUpEmailSent, setSignUpEmailSent] = useState(false);
+  const [signUpNeedsVerification, setSignUpNeedsVerification] =
+    useState(false);
   const [loading, setLoading] = useState(false);
   const [passwordLoading, setPasswordLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState("");
 
   async function signInWithGoogle() {
+    if (
+      !signInLoaded ||
+      !signUpLoaded ||
+      !signIn ||
+      !signUp
+    ) {
+      return;
+    }
     setGoogleLoading(true);
     setError("");
-    const supabase = createClient();
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: "google",
-      options: {
-        redirectTo: `${getBrowserSiteOrigin()}/auth/callback`,
-      },
-    });
-    if (error) {
-      setError(error.message);
+    try {
+      const redirectParams = {
+        strategy: "oauth_google",
+        redirectUrl: `${getBrowserSiteOrigin()}/sso-callback`,
+        redirectUrlComplete: authTab === "sign-up" ? "/onboarding" : "/dashboard",
+      } as const;
+      if (authTab === "sign-up") {
+        await signUp.authenticateWithRedirect(redirectParams);
+      } else {
+        await signIn.authenticateWithRedirect(redirectParams);
+      }
+    } catch (error) {
+      setError(getAuthErrorMessage(error));
       setGoogleLoading(false);
     }
   }
 
-  async function handleMagicLink() {
-    setLoading(true);
-    setError("");
-    const supabase = createClient();
-    const { error } = await supabase.auth.signInWithOtp({
-      email,
-      options: {
-        emailRedirectTo: `${getBrowserSiteOrigin()}/auth/callback`,
-      },
-    });
-    if (error) {
-      setError(mapAuthErrorMessage(error.message));
-      setLoading(false);
-    } else {
-      setSubmitted(true);
-      setLoading(false);
-    }
-  }
-
   async function handlePasswordSignIn() {
+    if (!signInLoaded || !signIn || !setSignInActive) return;
     setPasswordLoading(true);
     setError("");
-    const supabase = createClient();
-    const { error } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    });
-    if (error) {
-      setError(mapAuthErrorMessage(error.message));
+    try {
+      const result = await signIn.create({
+        strategy: "password",
+        identifier: email,
+        password,
+      });
+      if (result.status === "complete" && result.createdSessionId) {
+        await setSignInActive({ session: result.createdSessionId });
+        router.replace("/dashboard");
+        return;
+      }
+      setError("Complete the remaining sign-in step to continue.");
+    } catch (error) {
+      setError(getAuthErrorMessage(error));
+    } finally {
       setPasswordLoading(false);
-      return;
     }
-    router.replace("/dashboard");
   }
 
   async function handleSignUp() {
+    if (!signUpLoaded || !signUp || !setSignUpActive) return;
     setPasswordLoading(true);
     setError("");
     if (password !== confirmPassword) {
@@ -152,31 +179,71 @@ function LoginInner() {
       setPasswordLoading(false);
       return;
     }
-    const supabase = createClient();
-    const { data, error } = await supabase.auth.signUp({
-      email,
-      password,
-      options: {
-        emailRedirectTo: `${getBrowserSiteOrigin()}/auth/callback`,
-      },
-    });
-    if (error) {
-      setError(mapAuthErrorMessage(error.message));
+    try {
+      const result = await signUp.create({
+        emailAddress: email,
+        password,
+      });
+
+      if (result.status === "complete" && result.createdSessionId) {
+        await setSignUpActive({ session: result.createdSessionId });
+        router.replace("/onboarding");
+        return;
+      }
+
+      if (result.unverifiedFields.includes("email_address")) {
+        await result.prepareEmailAddressVerification({ strategy: "email_code" });
+        setSignUpNeedsVerification(true);
+        return;
+      }
+
+      setError("Complete the remaining sign-up step to continue.");
+    } catch (error) {
+      setError(getAuthErrorMessage(error));
+    } finally {
       setPasswordLoading(false);
-      return;
     }
-    if (data.session) {
-      router.replace("/onboarding");
-      return;
+  }
+
+  async function handleVerificationCode() {
+    if (!signUpLoaded || !signUp || !setSignUpActive) return;
+    setLoading(true);
+    setError("");
+    try {
+      const result = await signUp.attemptEmailAddressVerification({
+        code: verificationCode,
+      });
+      if (result.status === "complete" && result.createdSessionId) {
+        await setSignUpActive({ session: result.createdSessionId });
+        router.replace("/onboarding");
+        return;
+      }
+      setError("Enter the verification code from your email.");
+    } catch (error) {
+      setError(getAuthErrorMessage(error));
+    } finally {
+      setLoading(false);
     }
-    setSignUpEmailSent(true);
-    setPasswordLoading(false);
+  }
+
+  async function resendVerificationCode() {
+    if (!signUpLoaded || !signUp) return;
+    setLoading(true);
+    setError("");
+    try {
+      await signUp.prepareEmailAddressVerification({ strategy: "email_code" });
+    } catch (error) {
+      setError(getAuthErrorMessage(error));
+    } finally {
+      setLoading(false);
+    }
   }
 
   const oauthBusy = googleLoading;
   const otpBusy = loading;
   const pwBusy = passwordLoading;
-  const formBusy = oauthBusy || otpBusy || pwBusy;
+  const clerkLoading = !signInLoaded || !signUpLoaded;
+  const formBusy = oauthBusy || otpBusy || pwBusy || clerkLoading;
 
   return (
     <main
@@ -203,26 +270,103 @@ function LoginInner() {
           stackd
         </h1>
 
-        {submitted ? (
-          <p
-            style={{ fontSize: "14px", color: "var(--muted)", lineHeight: 1.6 }}
-          >
-            Check your email — we sent a magic link to{" "}
-            <span style={{ color: "var(--text)", fontWeight: 500 }}>
-              {email}
-            </span>
-            .
-          </p>
-        ) : signUpEmailSent ? (
-          <p
-            style={{ fontSize: "14px", color: "var(--muted)", lineHeight: 1.6 }}
-          >
-            Check your email — we sent a confirmation link to{" "}
-            <span style={{ color: "var(--text)", fontWeight: 500 }}>
-              {email}
-            </span>
-            . After you confirm, you can sign in here.
-          </p>
+        {signUpNeedsVerification ? (
+          <>
+            <p
+              style={{
+                fontSize: "14px",
+                color: "var(--muted)",
+                lineHeight: 1.6,
+                marginBottom: "16px",
+              }}
+            >
+              Check your email — we sent a verification code to{" "}
+              <span style={{ color: "var(--text)", fontWeight: 500 }}>
+                {email}
+              </span>
+              .
+            </p>
+            <input
+              type="text"
+              name="verification-code"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              placeholder="Verification code"
+              value={verificationCode}
+              onChange={(e) => setVerificationCode(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !formBusy && verificationCode) {
+                  e.preventDefault();
+                  void handleVerificationCode();
+                }
+              }}
+              disabled={formBusy}
+              style={{
+                width: "100%",
+                backgroundColor: "var(--surface)",
+                border: "1px solid var(--divider)",
+                borderRadius: "4px",
+                padding: "10px 14px",
+                fontSize: "14px",
+                fontFamily: "Metropolis, sans-serif",
+                color: "var(--text)",
+                outline: "none",
+                marginBottom: "12px",
+                opacity: formBusy ? 0.6 : 1,
+              }}
+            />
+            {error && (
+              <p
+                style={{
+                  fontSize: "12px",
+                  color: "var(--error)",
+                  marginBottom: "12px",
+                }}
+              >
+                {error}
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={() => void handleVerificationCode()}
+              disabled={formBusy || !verificationCode}
+              aria-busy={otpBusy}
+              style={{
+                width: "100%",
+                backgroundColor: "var(--accent)",
+                color: "var(--bg)",
+                border: "none",
+                borderRadius: "4px",
+                padding: "11px",
+                fontSize: "14px",
+                fontWeight: 500,
+                fontFamily: "Metropolis, sans-serif",
+                cursor: formBusy || !verificationCode ? "not-allowed" : "pointer",
+                opacity: formBusy || !verificationCode ? 0.6 : 1,
+                marginBottom: "12px",
+              }}
+            >
+              {otpBusy ? "Verifying…" : "Verify email"}
+            </button>
+            <button
+              type="button"
+              onClick={() => void resendVerificationCode()}
+              disabled={formBusy}
+              style={{
+                background: "none",
+                border: "none",
+                padding: 0,
+                fontSize: "12px",
+                fontFamily: "Metropolis, sans-serif",
+                color: "var(--accent)",
+                cursor: formBusy ? "not-allowed" : "pointer",
+                textDecoration: "underline",
+                textUnderlineOffset: "2px",
+              }}
+            >
+              Send a new code
+            </button>
+          </>
         ) : (
           <>
             <button
@@ -389,7 +533,7 @@ function LoginInner() {
                 authTab === "sign-in" ? "tab-sign-in" : "tab-sign-up"
               }
             >
-              {authTab === "sign-in" && signInMethod === "password" ? (
+              {authTab === "sign-in" ? (
                 <>
                   <input
                     type="email"
@@ -449,10 +593,7 @@ function LoginInner() {
                   />
                   <button
                     type="button"
-                    onClick={() => {
-                      setSignInMethod("magic");
-                      setError("");
-                    }}
+                    onClick={() => replaceLoginQuery((p) => p.set("tab", "sign-up"))}
                     disabled={formBusy}
                     style={{
                       background: "none",
@@ -467,60 +608,7 @@ function LoginInner() {
                       textUnderlineOffset: "2px",
                     }}
                   >
-                    Email me a magic link instead
-                  </button>
-                </>
-              ) : authTab === "sign-in" && signInMethod === "magic" ? (
-                <>
-                  <input
-                    type="email"
-                    name="email"
-                    autoComplete="email"
-                    placeholder="you@example.com"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && !formBusy && email && !otpBusy) {
-                        e.preventDefault();
-                        void handleMagicLink();
-                      }
-                    }}
-                    disabled={formBusy}
-                    style={{
-                      width: "100%",
-                      backgroundColor: "var(--surface)",
-                      border: "1px solid var(--divider)",
-                      borderRadius: "4px",
-                      padding: "10px 14px",
-                      fontSize: "14px",
-                      fontFamily: "Metropolis, sans-serif",
-                      color: "var(--text)",
-                      outline: "none",
-                      marginBottom: "10px",
-                      opacity: formBusy ? 0.6 : 1,
-                    }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSignInMethod("password");
-                      setError("");
-                    }}
-                    disabled={formBusy}
-                    style={{
-                      background: "none",
-                      border: "none",
-                      padding: 0,
-                      marginBottom: "12px",
-                      fontSize: "12px",
-                      fontFamily: "Metropolis, sans-serif",
-                      color: "var(--accent)",
-                      cursor: formBusy ? "not-allowed" : "pointer",
-                      textDecoration: "underline",
-                      textUnderlineOffset: "2px",
-                    }}
-                  >
-                    Sign in with password
+                    Need an account? Sign up
                   </button>
                 </>
               ) : (
@@ -619,7 +707,7 @@ function LoginInner() {
               </p>
             )}
 
-            {authTab === "sign-in" && signInMethod === "password" ? (
+            {authTab === "sign-in" ? (
               <button
                 type="button"
                 onClick={() => void handlePasswordSignIn()}
@@ -649,32 +737,6 @@ function LoginInner() {
                 }}
               >
                 {pwBusy ? "Signing in…" : "Sign in"}
-              </button>
-            ) : authTab === "sign-in" && signInMethod === "magic" ? (
-              <button
-                type="button"
-                onClick={() => void handleMagicLink()}
-                disabled={otpBusy || oauthBusy || pwBusy || !email}
-                aria-busy={otpBusy}
-                aria-disabled={otpBusy || oauthBusy || pwBusy || !email}
-                style={{
-                  width: "100%",
-                  backgroundColor: "var(--accent)",
-                  color: "var(--bg)",
-                  border: "none",
-                  borderRadius: "4px",
-                  padding: "11px",
-                  fontSize: "14px",
-                  fontWeight: 500,
-                  fontFamily: "Metropolis, sans-serif",
-                  cursor:
-                    otpBusy || oauthBusy || pwBusy || !email
-                      ? "not-allowed"
-                      : "pointer",
-                  opacity: otpBusy || oauthBusy || pwBusy || !email ? 0.6 : 1,
-                }}
-              >
-                {otpBusy ? "Sending…" : "Send magic link"}
               </button>
             ) : (
               <button
