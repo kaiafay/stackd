@@ -5,6 +5,9 @@ import { eq, isNotNull } from "drizzle-orm";
 
 import { db, schema } from "../src/lib/db";
 
+// Historical one-off migration helper from the Supabase Storage to Vercel Blob
+// cutover. Not used by app runtime or CI.
+
 const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
 const ALLOWED_MIME_EXTENSIONS = {
   "image/jpeg": "jpg",

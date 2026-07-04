@@ -20,6 +20,9 @@ type CountRow = {
 
 const dataDir = path.join(process.cwd(), ".migration-data");
 
+// Historical one-off migration verifier from the Supabase-to-Neon cutover.
+// Not used by app runtime or CI.
+
 async function readJsonFile<T>(filename: string): Promise<T> {
   const filePath = path.join(dataDir, filename);
   const contents = await readFile(filePath, "utf8");

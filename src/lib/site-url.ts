@@ -1,5 +1,5 @@
 /**
- * Canonical site origin for client-side redirects (magic link, OAuth).
+ * Canonical site origin for client-side redirects.
  * Prefer NEXT_PUBLIC_SITE_URL so production matches configured auth redirects.
  */
 export function getBrowserSiteOrigin(): string {

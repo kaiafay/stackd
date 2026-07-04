@@ -1,80 +1,97 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+This file provides guidance to Claude Code (claude.ai/code) when working with this repository.
 
 @AGENTS.md
 
 ## Commands
 
 ```bash
-npm run dev      # Start development server
-npm run build    # Production build
-npm run lint     # Run ESLint
+npm run dev       # Start development server
+npm run build     # Production build/type check
+npm run lint      # Run ESLint
+npm run test:e2e  # Run Playwright
 ```
-
-No test suite is configured.
 
 ## Architecture
 
-**Stackd** is a link-in-bio app (like Linktree). Users log in, manage a list of links, and share a public profile at `/<username>`.
+Stackd is a link-in-bio app. Users authenticate with Clerk, manage profile/link data stored in Neon Postgres, upload avatars to Vercel Blob, and share a public profile at `/<username>`.
 
 ### Stack
-- Next.js App Router (v16 — see AGENTS.md warning)
+
+- Next.js App Router (v16; read `node_modules/next/dist/docs/` before writing Next.js code)
 - React 19 + TypeScript, Tailwind CSS 4
-- Supabase for auth, database, and storage
+- Clerk for auth
+- Neon Postgres + Drizzle ORM
+- Vercel Blob for avatar storage
 - `@dnd-kit` for drag-to-reorder links
 
 ### Key routes
+
 | Route | Type | Purpose |
 |---|---|---|
-| `/` | Server | Redirects to `/dashboard` (authed) or renders landing page (unauthed) |
-| `/login` | Client | Google OAuth, email/password sign-in, sign-up, and magic link |
-| `/auth/callback` | Server | Exchanges PKCE code (magic link, Google, password confirm); redirects to `/onboarding` if no profile, `/dashboard` if profile exists |
-| `/onboarding` | Client | Protected; new users choose a public username and create their profile |
-| `/dashboard` | Client | Protected link/profile editor |
-| `/[username]` | Server | Public profile (SSR) |
-| `/api/click/[linkId]` | API Route | Increments `click_count`, redirects to URL |
+| `/` | Server | Redirects authenticated users to `/dashboard`; renders landing page otherwise |
+| `/login` | Client | Clerk Google OAuth, email/password sign-in, password sign-up with email-code verification |
+| `/onboarding` | Client | Protected; creates or claims a profile by verified email, then chooses username |
+| `/dashboard` | Client | Protected profile/link/avatar editor |
+| `/[username]` | Server | Public profile SSR |
+| `/api/dashboard/*` | API | Authenticated, server-owned dashboard reads/writes |
+| `/api/account` | API | Authenticated self-serve account deletion |
+| `/api/click/[linkId]` | API | Increments `click_count`, redirects to URL |
+| `/api/webhooks/clerk` | API | Signed Clerk webhook handler for `user.deleted` cleanup |
 
-`middleware.ts` guards `/dashboard/*` and `/onboarding/*` — unauthenticated requests redirect to `/login`.
+`src/proxy.ts` is the Next 16 auth/rate-limit boundary. Do not add a legacy middleware file.
 
 ### Auth flows
-All three entry points converge on the same onboarding path for new users:
-- **Google OAuth** — `signInWithOAuth` → Supabase → `/auth/callback` → `/onboarding` (new) or `/dashboard` (returning)
-- **Magic link** — `signInWithOtp` → email → `/auth/callback` → same
-- **Password sign-up** — `signUp`; if email confirmation is enabled, confirmation link → `/auth/callback` → `/onboarding`; if disabled, immediate session → client redirects to `/onboarding`
-- **Password sign-in** — `signInWithPassword` → client redirects to `/dashboard`; `useProfile` redirects to `/onboarding` if no profile row exists
 
-Profile rows are **never** created in `/auth/callback`. The `/onboarding` page calls `insertProfileForNewUser` (`src/lib/create-initial-profile.ts`) once the user submits a username.
+- **Google OAuth**: Clerk OAuth completes through `/sso-callback`, then redirects to `/dashboard` or `/onboarding`.
+- **Email/password sign-in**: Clerk password sign-in redirects to `/dashboard`; profile loading redirects to `/onboarding` when needed.
+- **Password sign-up**: Clerk creates the account, sends email-code verification, then redirects to `/onboarding`.
+- **Magic-link/OTP sign-in**: not currently exposed in the UI.
 
-### Supabase client split
-- `src/lib/supabase/client.ts` — browser context (`createBrowserClient`)
-- `src/lib/supabase/server.ts` — server/middleware context (`createServerClient` with cookie handling)
+Existing migrated profiles are claimed by verified Clerk email. New profile rows are created only through server-owned onboarding/profile logic. Never trust client-provided user IDs, profile IDs, emails, or ownership fields.
 
-Always use the correct client for the rendering context.
+### Data access
 
-### Database tables (inferred)
-- **`profiles`**: `id`, `user_id`, `username`, `display_name`, `bio`, `theme`, `avatar_url`, `show_social_icons`
-- **`links`**: `id`, `profile_id`, `title`, `url`, `order_index`, `enabled`, `click_count`
-- **`avatars`** storage bucket: public, for user avatar images
+- `src/lib/db/schema.ts` defines Drizzle tables.
+- `src/lib/db/profiles.ts` and `src/lib/db/links.ts` contain server-only DB helpers.
+- Dashboard API routes use `requireDashboardProfile()` to resolve the authenticated Clerk user and owned profile before reading or writing.
+- Browser code should call app API routes, not the database directly.
+
+### Storage
+
+Avatar uploads go through `/api/dashboard/avatar` and Vercel Blob. Avatars are public, limited to 2 MB, and restricted to JPEG/PNG/WebP. Blob deletion must ownership-check the URL against the current Clerk user before deleting.
+
+### Account deletion
+
+The dashboard delete-account flow calls `DELETE /api/account`. The route deletes the current Clerk user, deletes the Neon profile by Clerk user ID, performs best-effort owned Blob avatar cleanup, and remains safe if the Clerk `user.deleted` webhook later performs idempotent cleanup.
 
 ### Theming
-Five presets (`default`, `retro`, `noir`, `soft`, `terminal`) defined as CSS custom properties in `src/app/globals.css` via `[data-theme]` attribute. Each preset sets `--bg`, `--text`, `--divider`, `--accent`, `--muted`, `--surface`, and `--font-family`. The `default` preset maps to `:root` (no `data-theme` attribute). Components use React inline styles referencing these vars.
 
-| Preset | Font |
-|---|---|
-| default | Metropolis |
-| retro | Playfair Display |
-| noir | Oswald |
-| soft | Petit Formal Script |
-| terminal | Fira Code |
+Theme presets (`default`, `retro`, `noir`, `soft`, `terminal`) are CSS custom properties in `src/app/globals.css` via `[data-theme]`. The dashboard can persist a selected theme to `localStorage`; `ThemeInit` reapplies it on `/dashboard`.
 
-### Path alias
-`@/*` maps to `./src/*` (configured in `tsconfig.json`).
+### Environment
 
-### Environment variables
-See `.env.example` for the full list. Required at minimum:
+See `.env.example`. Required runtime variables:
+
+```bash
+NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=
+CLERK_SECRET_KEY=
+CLERK_WEBHOOK_SIGNING_SECRET=
+NEXT_PUBLIC_CLERK_SIGN_IN_URL=/login
+NEXT_PUBLIC_CLERK_SIGN_UP_URL=/login
+NEXT_PUBLIC_CLERK_SIGN_IN_FALLBACK_REDIRECT_URL=/dashboard
+NEXT_PUBLIC_CLERK_SIGN_UP_FALLBACK_REDIRECT_URL=/onboarding
+DATABASE_URL=
+BLOB_READ_WRITE_TOKEN=
+NEXT_PUBLIC_SITE_URL=
 ```
-NEXT_PUBLIC_SUPABASE_URL=
-NEXT_PUBLIC_SUPABASE_ANON_KEY=
-NEXT_PUBLIC_SITE_URL=        # must match Supabase Auth redirect allowlist
+
+E2E variables:
+
+```bash
+E2E_TEST_USER_EMAIL=
+E2E_TEST_USER_PASSWORD=
+CLERK_TESTING_TOKEN= # optional when CLERK_SECRET_KEY can fetch one
+TEST_USERNAME=
 ```
