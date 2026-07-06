@@ -52,4 +52,3 @@ Do not create test users or sessions through Supabase; Supabase is no longer a r
 - User-specific reads/writes must stay server-side and verify ownership through Clerk user ID and the owned Neon profile.
 - Do not trust client-provided user IDs, profile IDs, emails, or ownership fields.
 - Account deletion depends on the signed Clerk `user.deleted` webhook in deployed environments. Set `CLERK_WEBHOOK_SIGNING_SECRET` and register the webhook endpoint.
-- Historical migration scripts may mention Supabase as source data, but app runtime and E2E auth should not depend on Supabase packages or env vars.

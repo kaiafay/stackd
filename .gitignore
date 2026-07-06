@@ -19,6 +19,11 @@
 # migration exports
 /.migration-data/
 
+# local/internal notes and agent state
+/.claude/
+/.cursor/
+/docs/
+
 # next.js
 /.next/
 /out/

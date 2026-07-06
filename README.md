@@ -1,10 +1,16 @@
 # Stackd
 
-A design-forward link-in-bio tool with a simple public URL, typography-driven themes, grouped links, avatars, and lightweight click counts.
+A design-forward link-in-bio tool with a simple public URL, several typography-driven themes, and lightweight analytics.
 
 ## Overview
 
-Stackd is built to feel more editorial than the usual crowded link-in-bio layout. Users claim a username, curate links and section headers, choose a theme, and share one public URL.
+Most link-in-bio products settle on the same crowded layout and upsell-heavy flow. Stackd is built to feel more editorial—clear hierarchy, deliberate type, room for a bio and grouped links—without asking for a credit card.
+
+You claim a username, curate your links (including section headers and optional subtitles), pick a theme, and share one URL in your bio or signature.
+
+## Why I Built This
+
+Most link-in-bio tools look the same, and I wanted something design-forward that stayed free to use. No tiered themes or nag screens, just a minimal page you actually want to send people to.
 
 ## Live Demo
 
@@ -12,76 +18,68 @@ Stackd is built to feel more editorial than the usual crowded link-in-bio layout
 
 ## Features
 
-- **Auth**: Clerk Google OAuth, email/password sign-in, and email-code verification for new password sign-ups. Magic-link/OTP sign-in is not currently exposed in the UI.
-- **Onboarding**: New users choose a public username; reserved names are rejected.
-- **Dashboard**: Edit display name, bio, avatar, username, theme, social icon visibility, links, section rows, subtitles, enabled state, and persisted order.
-- **Public profile**: SSR profile page with Open Graph metadata, profile theme, share helper, social icons, and click redirects.
-- **Storage**: Public avatars stored in Vercel Blob.
-- **Data**: Profiles, links, and click counts stored in Neon Postgres via Drizzle.
-- **Analytics**: `@vercel/analytics` in the root layout.
+- **Auth** — Clerk-powered Google OAuth, email/password sign-in, and email-code verification for new password sign-ups; protected dashboard/onboarding routes; email-based claiming for migrated profiles.
+- **Onboarding** — Pick a public username (normalized; reserved names rejected), or claim an existing profile when the signed-in Clerk email matches a migrated profile email.
+- **Dashboard** — Edit display name, bio, avatar, username, theme, social icon row visibility, links, section rows, subtitles, enabled state, and persisted drag-to-reorder order.
+- **Public profile** — SSR + Open Graph metadata; theme via `data-theme`; share helper; social icon row; links route through the click API for `click_count`.
+- **Account deletion** — Self-serve dashboard deletion removes the Clerk user, deletes the Neon profile, cascades links, and performs best-effort avatar cleanup.
+- **Analytics** — `@vercel/analytics` in the root layout.
 
 ## Tech Stack
 
-- Next.js 16 App Router, React 19, TypeScript
+### Frontend
+
+- Next.js 16 (App Router) · React 19 · TypeScript
 - Tailwind CSS 4
+- `@dnd-kit` (sortable lists)
+- `@fontsource/*` theme fonts (Metropolis, Playfair Display, Oswald, Petit Formal Script, Fira Code)
+- `simple-icons` (+ inline SVG for LinkedIn paths not in the package)
+
+### Backend / data
+
 - Clerk for authentication
-- Neon Postgres + Drizzle ORM
-- Vercel Blob for avatar storage
-- `@dnd-kit` for sortable lists
-- `@fontsource/*` theme fonts
-- `simple-icons` for social icon detection
-- Playwright for E2E tests
+- Neon Postgres + Drizzle ORM for profiles, links, and click counts
+- Vercel Blob for public avatar storage
+- Signed Clerk webhook for idempotent `user.deleted` cleanup
 
-## Architecture
+### Quality / tooling
 
-**Auth boundary**: `src/proxy.ts` is the Next 16 proxy boundary. It protects `/dashboard` and `/onboarding`, allows public/API routes as appropriate, and applies lightweight in-memory rate limiting to public profile-style paths.
+- ESLint
+- Playwright — Clerk test-token setup project + public + authenticated specs
 
-**Server-owned data access**: Browser code does not talk directly to the database. Dashboard reads/writes go through authenticated API routes under `/api/dashboard/*`, which resolve the current Clerk user server-side and scope all profile/link operations to the owned profile.
+## Architecture / How It Works
 
-**Profile claiming**: Existing migrated profiles are claimed by verified Clerk email during onboarding. Ownership is stored in `profiles.user_id` as the Clerk user ID.
+**Auth boundary** — `src/proxy.ts` is the Next 16 proxy boundary. It protects `/dashboard` and `/onboarding`, allows public/API routes as appropriate, and applies a lightweight in-memory rate limit to public profile-style paths.
 
-**Public page**: `React.cache` wraps the public profile fetch so `generateMetadata` and the page share one DB round-trip per request. Public links include enabled link rows and section rows.
+**Server-owned data access** — Browser code never talks directly to the database. Dashboard reads/writes go through authenticated API routes under `/api/dashboard/*`, which resolve the current Clerk user server-side and scope every profile/link operation to the owned Neon profile.
 
-**Click route**: `/api/click/[linkId]` loads the link, rejects disabled/non-http(s)/section rows, increments `click_count`, and redirects.
+**Profile claiming** — Existing migrated profiles are claimed by verified Clerk email during onboarding. Ownership is stored in `profiles.user_id` as the Clerk user ID, and user-specific reads/writes are always resolved server-side from that ID.
 
-**Avatars**: Dashboard avatar uploads go through `/api/dashboard/avatar`, enforce JPEG/PNG/WebP and 2 MB max, and store public files in Vercel Blob. Replacement/deletion only targets Blob URLs owned by the current Clerk user.
+**Profile creation** — New profile rows are created only through server-owned onboarding/profile logic after username validation. Reserved names and duplicate usernames are rejected before a public page is created.
 
-**Account deletion**: The dashboard includes a delete-account flow. It deletes the current Clerk user through a server route, performs best-effort Blob/avatar cleanup, deletes the Neon profile by Clerk user ID, and relies on `links.profile_id` cascade plus the signed Clerk `user.deleted` webhook as an idempotent cleanup path.
+**Public page** — `React.cache` wraps the profile fetch so `generateMetadata` and the page share one DB round-trip per request. Links include enabled rows and section rows (`kind === 'section'`) for layout; outbound URLs use `/api/click/[linkId]`.
 
-## Environment
+**Click route** — Loads the link, rejects disabled links, non-http(s) URLs, and section rows, increments `click_count` in Neon, then redirects.
 
-Copy `.env.example` and fill in local/deployed values:
+**Avatar storage** — Dashboard uploads go through `/api/dashboard/avatar`, enforce JPEG/PNG/WebP and a 2 MB max, and store public files in Vercel Blob. Replacement/deletion only targets Blob URLs owned by the current Clerk user.
 
-```bash
-NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=
-CLERK_SECRET_KEY=
-CLERK_WEBHOOK_SIGNING_SECRET=
-NEXT_PUBLIC_CLERK_SIGN_IN_URL=/login
-NEXT_PUBLIC_CLERK_SIGN_UP_URL=/login
-NEXT_PUBLIC_CLERK_SIGN_IN_FALLBACK_REDIRECT_URL=/dashboard
-NEXT_PUBLIC_CLERK_SIGN_UP_FALLBACK_REDIRECT_URL=/onboarding
-DATABASE_URL=
-BLOB_READ_WRITE_TOKEN=
-NEXT_PUBLIC_SITE_URL=http://localhost:3000
-E2E_TEST_USER_EMAIL=
-E2E_TEST_USER_PASSWORD=
-CLERK_TESTING_TOKEN=
-TEST_USERNAME=
-```
+## Technical Highlights
 
-`CLERK_WEBHOOK_SIGNING_SECRET` must be configured wherever the Clerk `user.deleted` webhook is registered. `CLERK_TESTING_TOKEN` is optional; Playwright can fetch one during global setup with `CLERK_SECRET_KEY`.
+- **Application-level ownership checks** — Every dashboard mutation resolves ownership from the authenticated Clerk user through server routes and shared DB helpers instead of trusting client-supplied IDs.
+- **Email-based claiming** — Imported profiles can be claimed without forcing users through a manual migration step; a verified Clerk email atomically claims the matching profile if it is still owned by a legacy user ID.
+- **Optimistic reorder** — `useLinks` updates local order immediately; the server validates that the submitted link set exactly matches the owned profile before persisting order indices.
+- **Theme continuity** — Dashboard preview persists the selected theme to `localStorage`; a small inline script on `/dashboard` reapplies `data-theme` before paint to avoid flash.
+- **Social row** — `detectPlatform` maps known domains to icons; first match per platform in link order; gated by `show_social_icons` on the profile.
+- **E2E** — Playwright covers public routes and authenticated dashboard smoke tests through Clerk test-token setup.
 
-## Commands
+## Future Improvements
 
-```bash
-npm run dev       # Start development server on localhost:3000
-npm run lint      # ESLint
-npm run build     # Production build/type check
-npm run test:e2e  # Playwright
-```
+- [ ] Broader automated tests (unit/component; expand Playwright coverage).
+- [ ] Distributed rate limiting if traffic justifies it.
+- [ ] Link preview cards or an embedded gallery for richer public pages.
+- [ ] Analytics beyond raw `click_count` if product direction needs it.
+- [ ] Accessibility pass on dashboard and public profile (focus order, contrast audits).
 
-Authenticated E2E requires a Clerk test user whose email already maps to a Neon `profiles` row. Public profile E2E tests that use `TEST_USERNAME` require that username to exist and have at least one enabled link.
+## Screenshots
 
-## Historical Migration Tooling
-
-The remaining `migration:*` npm scripts are one-off helpers from the Supabase-to-Neon/Vercel Blob migration. They are not runtime or CI dependencies.
+Coming soon.
