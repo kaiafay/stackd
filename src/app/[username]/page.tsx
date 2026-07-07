@@ -1,6 +1,7 @@
 import { cache } from "react";
 import { getPublicLinksForProfile } from "@/lib/db/links";
 import { getPublicProfileByUsername } from "@/lib/db/profiles";
+import { isBlobPreviewUrl } from "@/lib/blob/previews";
 import { notFound } from "next/navigation";
 import { type Metadata } from "next";
 import { getProfileUrl } from "@/lib/site-url";
@@ -248,7 +249,7 @@ export default async function ProfilePage({
                             >
                               {link.preview_enabled &&
                                 link.preview_status === "success" &&
-                                link.preview_image_url && (
+                                isBlobPreviewUrl(link.preview_image_url) && (
                                   <img
                                     src={link.preview_image_url}
                                     alt=""

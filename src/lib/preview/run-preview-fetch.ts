@@ -10,8 +10,12 @@ import {
 } from "@/lib/preview/fetch-metadata";
 
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+const IMAGE_TIMEOUT_MS = 5_000;
 
-async function readCappedBlob(response: Response): Promise<Blob | null> {
+async function readCappedBlob(
+  response: Response,
+  signal: AbortSignal,
+): Promise<Blob | null> {
   const declaredSize = Number(response.headers.get("content-length"));
   if (Number.isFinite(declaredSize) && declaredSize > MAX_IMAGE_BYTES) {
     return null;
@@ -24,6 +28,7 @@ async function readCappedBlob(response: Response): Promise<Blob | null> {
   let total = 0;
 
   while (true) {
+    signal.throwIfAborted();
     const { done, value } = await reader.read();
     if (done) break;
     if (!value) continue;
@@ -36,6 +41,7 @@ async function readCappedBlob(response: Response): Promise<Blob | null> {
     chunks.push(value);
   }
 
+  signal.throwIfAborted();
   const bytes = Buffer.concat(chunks);
   const body = bytes.buffer.slice(
     bytes.byteOffset,
@@ -58,12 +64,16 @@ async function uploadPreviewImage({
 }): Promise<string | null> {
   if (!imageUrl) return null;
 
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), IMAGE_TIMEOUT_MS);
+
   try {
     const response = await guardedFetch(imageUrl, {
       headers: {
         Accept: "image/jpeg,image/png,image/webp",
         "User-Agent": "StackdLinkPreview/1.0",
       },
+      signal: controller.signal,
     });
 
     if (!response.ok) return null;
@@ -77,9 +87,10 @@ async function uploadPreviewImage({
       return null;
     }
 
-    const body = await readCappedBlob(response);
+    const body = await readCappedBlob(response, controller.signal);
     if (!body) return null;
 
+    controller.signal.throwIfAborted();
     const blob = await uploadPreviewImageToBlob({
       body,
       contentType,
@@ -90,6 +101,8 @@ async function uploadPreviewImage({
     return blob.url;
   } catch {
     return null;
+  } finally {
+    clearTimeout(timeout);
   }
 }
 

@@ -338,18 +338,22 @@ export default function LinkItem({
               Visible on profile
             </span>
           </div>
-          <div style={toggleRowStyle}>
-            <ToggleSwitch
-              checked={link.preview_enabled}
-              onChange={(checked) =>
-                onUpdate(link.id, { previewEnabled: checked })
-              }
-            />
-            <span style={{ fontSize: "12px", color: "var(--muted)" }}>
-              Show preview
-            </span>
-          </div>
-          <PreviewPanel link={link} />
+          {link.kind === "link" && (
+            <>
+              <div style={toggleRowStyle}>
+                <ToggleSwitch
+                  checked={link.preview_enabled}
+                  onChange={(checked) =>
+                    onUpdate(link.id, { previewEnabled: checked })
+                  }
+                />
+                <span style={{ fontSize: "12px", color: "var(--muted)" }}>
+                  Show preview
+                </span>
+              </div>
+              <PreviewPanel link={link} />
+            </>
+          )}
           {saveError && (
             <p style={{ fontSize: "11px", color: "var(--error)", margin: 0 }}>
               {saveError}

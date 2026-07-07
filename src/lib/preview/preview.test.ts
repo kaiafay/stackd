@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { mock } from "node:test";
 
 import { buildPreviewPath, isProfileBlobPreviewUrl, validatePreviewImage } from "@/lib/blob/previews";
-import { parsePreviewMetadata } from "@/lib/preview/fetch-metadata";
+import {
+  fetchLinkPreview,
+  guardedFetch,
+  parsePreviewMetadata,
+} from "@/lib/preview/fetch-metadata";
 import { isPrivateIp, parseHttpUrl } from "@/lib/preview/ssrf-guard";
 
 test("rejects private and loopback IP addresses", () => {
@@ -71,4 +75,44 @@ test("validates and scopes preview blob paths", () => {
     }),
     true,
   );
+});
+
+test("guardedFetch rejects redirect hops into private hosts", async () => {
+  const fetchMock = mock.method(globalThis, "fetch", async () => {
+    return new Response(null, {
+      status: 302,
+      headers: { location: "http://127.0.0.1/metadata" },
+    });
+  });
+
+  try {
+    await assert.rejects(
+      guardedFetch("http://93.184.216.34/page"),
+      /private_host/,
+    );
+    assert.equal(fetchMock.mock.callCount(), 1);
+  } finally {
+    fetchMock.mock.restore();
+  }
+});
+
+test("fetchLinkPreview returns failed when fetch times out", async () => {
+  const fetchMock = mock.method(
+    globalThis,
+    "fetch",
+    (_input: string | URL | Request, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          reject(new DOMException("aborted", "AbortError"));
+        });
+      }),
+  );
+
+  try {
+    const result = await fetchLinkPreview("http://93.184.216.34/page", 1);
+    assert.equal(result.status, "failed");
+    assert.equal(fetchMock.mock.callCount(), 1);
+  } finally {
+    fetchMock.mock.restore();
+  }
 });

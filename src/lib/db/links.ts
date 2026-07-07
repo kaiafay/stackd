@@ -220,9 +220,7 @@ export async function updateDashboardLinkForProfile(
     return { ok: false, error: "invalid" };
   }
 
-  const shouldClearPreview =
-    (nextPreviewEnabled === false && current.previewEnabled) ||
-    (urlChanged && Boolean(current.previewImageUrl));
+  let shouldDeleteCurrentPreviewImage = false;
 
   if (nextPreviewEnabled === false || (urlChanged && !resolvedPreviewEnabled)) {
     updates.previewStatus = null;
@@ -230,6 +228,7 @@ export async function updateDashboardLinkForProfile(
     updates.previewDescription = null;
     updates.previewImageUrl = null;
     updates.previewFetchedAt = null;
+    shouldDeleteCurrentPreviewImage = Boolean(current.previewImageUrl);
   } else if (
     resolvedPreviewEnabled &&
     (enabledChanged || urlChanged || current.previewStatus === null)
@@ -239,6 +238,7 @@ export async function updateDashboardLinkForProfile(
     updates.previewDescription = null;
     updates.previewImageUrl = null;
     updates.previewFetchedAt = null;
+    shouldDeleteCurrentPreviewImage = Boolean(current.previewImageUrl);
   }
 
   if (Object.keys(updates).length === 0) {
@@ -251,7 +251,10 @@ export async function updateDashboardLinkForProfile(
     .where(and(eq(links.id, linkId), eq(links.profileId, profileId)))
     .returning();
 
-  if (shouldClearPreview && isProfileBlobPreviewUrl({ url: current.previewImageUrl, profileId })) {
+  if (
+    shouldDeleteCurrentPreviewImage &&
+    isProfileBlobPreviewUrl({ url: current.previewImageUrl, profileId })
+  ) {
     try {
       await deleteBlobPreview(current.previewImageUrl);
     } catch (error) {
