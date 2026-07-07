@@ -1,6 +1,7 @@
 import { cache } from "react";
 import { getPublicLinksForProfile } from "@/lib/db/links";
 import { getPublicProfileByUsername } from "@/lib/db/profiles";
+import { isBlobPreviewUrl } from "@/lib/blob/previews";
 import { notFound } from "next/navigation";
 import { type Metadata } from "next";
 import { getProfileUrl } from "@/lib/site-url";
@@ -238,28 +239,53 @@ export default async function ProfilePage({
                               width: "100%",
                             }}
                           >
-                            <span>
-                              <span
-                                style={{
-                                  display: "block",
-                                  fontSize: "14px",
-                                  fontWeight: 500,
-                                }}
-                              >
-                                {link.title}
-                              </span>
-                              {link.subtitle && (
+                            <span
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: "10px",
+                                minWidth: 0,
+                              }}
+                            >
+                              {link.preview_enabled &&
+                                link.preview_status === "success" &&
+                                isBlobPreviewUrl(link.preview_image_url) && (
+                                  <img
+                                    src={link.preview_image_url}
+                                    alt=""
+                                    style={{
+                                      width: "46px",
+                                      height: "36px",
+                                      objectFit: "cover",
+                                      borderRadius: "4px",
+                                      backgroundColor: "var(--divider)",
+                                      flexShrink: 0,
+                                    }}
+                                  />
+                                )}
+                              <span style={{ minWidth: 0 }}>
                                 <span
                                   style={{
                                     display: "block",
-                                    fontSize: "11px",
-                                    color: "var(--muted)",
-                                    marginTop: "2px",
+                                    fontSize: "14px",
+                                    fontWeight: 500,
                                   }}
                                 >
-                                  {link.subtitle}
+                                  {link.title}
                                 </span>
-                              )}
+                                {link.subtitle && (
+                                  <span
+                                    style={{
+                                      display: "block",
+                                      fontSize: "11px",
+                                      color: "var(--muted)",
+                                      marginTop: "2px",
+                                    }}
+                                  >
+                                    {link.subtitle}
+                                  </span>
+                                )}
+                              </span>
                             </span>
                             <span
                               style={{

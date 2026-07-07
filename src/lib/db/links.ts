@@ -2,10 +2,16 @@ import "server-only";
 
 import { and, asc, count, eq, inArray, or, sql } from "drizzle-orm";
 
+import {
+  deleteBlobPreview,
+  isProfileBlobPreviewUrl,
+} from "@/lib/blob/previews";
 import { db } from "@/lib/db";
 import type { Link } from "@/types";
 import { links } from "./schema";
 import type { Link as DbLink } from "./schema";
+
+type PreviewStatus = NonNullable<Link["preview_status"]>;
 
 function mapLink(row: DbLink): Link {
   return {
@@ -18,6 +24,18 @@ function mapLink(row: DbLink): Link {
     enabled: row.enabled,
     click_count: row.clickCount,
     kind: row.kind === "section" ? "section" : "link",
+    preview_enabled: row.previewEnabled,
+    preview_title: row.previewTitle,
+    preview_description: row.previewDescription,
+    preview_image_url: row.previewImageUrl,
+    preview_status:
+      row.previewStatus === "pending" ||
+      row.previewStatus === "success" ||
+      row.previewStatus === "failed" ||
+      row.previewStatus === "no_data"
+        ? row.previewStatus
+        : null,
+    preview_fetched_at: row.previewFetchedAt?.toISOString() ?? null,
   };
 }
 
@@ -85,6 +103,7 @@ export type CreateDashboardLinkInput = {
   title?: unknown;
   url?: unknown;
   kind?: unknown;
+  previewEnabled?: unknown;
 };
 
 export type UpdateDashboardLinkInput = {
@@ -92,6 +111,7 @@ export type UpdateDashboardLinkInput = {
   subtitle?: unknown;
   url?: unknown;
   enabled?: unknown;
+  previewEnabled?: unknown;
 };
 
 export type LinkMutationResult =
@@ -105,8 +125,14 @@ export async function createDashboardLinkForProfile(
   const kind = input.kind === "section" ? "section" : "link";
   const rawTitle = typeof input.title === "string" ? input.title.trim() : "";
   const title = rawTitle || (kind === "section" ? "New Section" : "");
+  const previewEnabled =
+    "previewEnabled" in input ? input.previewEnabled === true : false;
+  const normalizedUrl =
+    kind === "link" && typeof input.url === "string" && input.url.trim()
+      ? normalizeUrl(input.url)
+      : null;
 
-  if (!title) {
+  if (!title || (previewEnabled && (!normalizedUrl || kind !== "link"))) {
     return { ok: false, error: "invalid" };
   }
 
@@ -120,12 +146,11 @@ export async function createDashboardLinkForProfile(
     .values({
       profileId,
       title,
-      url:
-        kind === "link" && typeof input.url === "string" && input.url.trim()
-          ? normalizeUrl(input.url)
-          : null,
+      url: normalizedUrl,
       orderIndex: existingCount,
       kind,
+      previewEnabled,
+      previewStatus: previewEnabled ? "pending" : null,
     })
     .returning();
 
@@ -138,6 +163,8 @@ export async function updateDashboardLinkForProfile(
   input: UpdateDashboardLinkInput,
 ): Promise<LinkMutationResult> {
   const updates: Partial<typeof links.$inferInsert> = {};
+  let nextUrl: string | null | undefined;
+  let nextPreviewEnabled: boolean | undefined;
 
   if ("title" in input) {
     if (typeof input.title !== "string" || !input.title.trim()) {
@@ -155,7 +182,8 @@ export async function updateDashboardLinkForProfile(
     if (input.url !== null && typeof input.url !== "string") {
       return { ok: false, error: "invalid" };
     }
-    updates.url = input.url?.trim() ? normalizeUrl(input.url) : null;
+    nextUrl = input.url?.trim() ? normalizeUrl(input.url) : null;
+    updates.url = nextUrl;
   }
   if ("enabled" in input) {
     if (typeof input.enabled !== "boolean") {
@@ -163,14 +191,58 @@ export async function updateDashboardLinkForProfile(
     }
     updates.enabled = input.enabled;
   }
+  if ("previewEnabled" in input) {
+    if (typeof input.previewEnabled !== "boolean") {
+      return { ok: false, error: "invalid" };
+    }
+    nextPreviewEnabled = input.previewEnabled;
+    updates.previewEnabled = nextPreviewEnabled;
+  }
+
+  const [current] = await db
+    .select()
+    .from(links)
+    .where(and(eq(links.id, linkId), eq(links.profileId, profileId)))
+    .limit(1);
+
+  if (!current) {
+    return { ok: false, error: "not_found" };
+  }
+
+  const resolvedUrl = nextUrl === undefined ? current.url : nextUrl;
+  const resolvedPreviewEnabled =
+    nextPreviewEnabled === undefined ? current.previewEnabled : nextPreviewEnabled;
+  const urlChanged = nextUrl !== undefined && nextUrl !== current.url;
+  const enabledChanged =
+    nextPreviewEnabled !== undefined && nextPreviewEnabled !== current.previewEnabled;
+
+  if (resolvedPreviewEnabled && (current.kind !== "link" || !resolvedUrl)) {
+    return { ok: false, error: "invalid" };
+  }
+
+  let shouldDeleteCurrentPreviewImage = false;
+
+  if (nextPreviewEnabled === false || (urlChanged && !resolvedPreviewEnabled)) {
+    updates.previewStatus = null;
+    updates.previewTitle = null;
+    updates.previewDescription = null;
+    updates.previewImageUrl = null;
+    updates.previewFetchedAt = null;
+    shouldDeleteCurrentPreviewImage = Boolean(current.previewImageUrl);
+  } else if (
+    resolvedPreviewEnabled &&
+    (enabledChanged || urlChanged || current.previewStatus === null)
+  ) {
+    updates.previewStatus = "pending";
+    updates.previewTitle = null;
+    updates.previewDescription = null;
+    updates.previewImageUrl = null;
+    updates.previewFetchedAt = null;
+    shouldDeleteCurrentPreviewImage = Boolean(current.previewImageUrl);
+  }
 
   if (Object.keys(updates).length === 0) {
-    const [link] = await db
-      .select()
-      .from(links)
-      .where(and(eq(links.id, linkId), eq(links.profileId, profileId)))
-      .limit(1);
-    return link ? { ok: true, link: mapLink(link) } : { ok: false, error: "not_found" };
+    return { ok: true, link: mapLink(current) };
   }
 
   const [link] = await db
@@ -178,6 +250,17 @@ export async function updateDashboardLinkForProfile(
     .set(updates)
     .where(and(eq(links.id, linkId), eq(links.profileId, profileId)))
     .returning();
+
+  if (
+    shouldDeleteCurrentPreviewImage &&
+    isProfileBlobPreviewUrl({ url: current.previewImageUrl, profileId })
+  ) {
+    try {
+      await deleteBlobPreview(current.previewImageUrl);
+    } catch (error) {
+      console.error("Preview blob cleanup failed", error);
+    }
+  }
 
   return link ? { ok: true, link: mapLink(link) } : { ok: false, error: "not_found" };
 }
@@ -189,9 +272,106 @@ export async function deleteDashboardLinkForProfile(
   const [deleted] = await db
     .delete(links)
     .where(and(eq(links.id, linkId), eq(links.profileId, profileId)))
-    .returning({ id: links.id });
+    .returning({ id: links.id, previewImageUrl: links.previewImageUrl });
+
+  if (deleted?.previewImageUrl && isProfileBlobPreviewUrl({ url: deleted.previewImageUrl, profileId })) {
+    try {
+      await deleteBlobPreview(deleted.previewImageUrl);
+    } catch (error) {
+      console.error("Preview blob cleanup failed", error);
+    }
+  }
 
   return deleted ? { ok: true } : { ok: false, error: "not_found" };
+}
+
+export function shouldFetchLinkPreview(link: Link): boolean {
+  return (
+    link.kind === "link" &&
+    Boolean(link.url) &&
+    link.preview_enabled &&
+    link.preview_status === "pending"
+  );
+}
+
+export async function getLinkPreviewJobInput(
+  linkId: string,
+): Promise<{
+  id: string;
+  profileId: string;
+  url: string;
+  previewImageUrl: string | null;
+} | null> {
+  const [link] = await db
+    .select({
+      id: links.id,
+      profileId: links.profileId,
+      url: links.url,
+      kind: links.kind,
+      previewEnabled: links.previewEnabled,
+      previewStatus: links.previewStatus,
+      previewImageUrl: links.previewImageUrl,
+    })
+    .from(links)
+    .where(eq(links.id, linkId))
+    .limit(1);
+
+  if (
+    !link ||
+    link.kind !== "link" ||
+    !link.url ||
+    !link.previewEnabled ||
+    link.previewStatus !== "pending"
+  ) {
+    return null;
+  }
+
+  return {
+    id: link.id,
+    profileId: link.profileId,
+    url: link.url,
+    previewImageUrl: link.previewImageUrl,
+  };
+}
+
+export async function setLinkPreviewResult({
+  linkId,
+  profileId,
+  expectedUrl,
+  status,
+  title,
+  description,
+  imageUrl,
+}: {
+  linkId: string;
+  profileId: string;
+  expectedUrl: string;
+  status: PreviewStatus;
+  title: string | null;
+  description: string | null;
+  imageUrl: string | null;
+}): Promise<boolean> {
+  const [updated] = await db
+    .update(links)
+    .set({
+      previewStatus: status,
+      previewTitle: title,
+      previewDescription: description,
+      previewImageUrl: imageUrl,
+      previewFetchedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(links.id, linkId),
+        eq(links.profileId, profileId),
+        eq(links.url, expectedUrl),
+        eq(links.kind, "link"),
+        eq(links.previewEnabled, true),
+      ),
+    )
+    .returning({ id: links.id });
+
+  return Boolean(updated);
 }
 
 export async function reorderDashboardLinksForProfile(

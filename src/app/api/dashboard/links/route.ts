@@ -6,9 +6,12 @@ import {
 import {
   createDashboardLinkForProfile,
   getDashboardLinksForProfile,
+  shouldFetchLinkPreview,
 } from "@/lib/db/links";
+import { runLinkPreviewFetch } from "@/lib/preview/run-preview-fetch";
+import { after } from "next/server";
 
-const CREATE_LINK_FIELDS = ["title", "url", "kind"] as const;
+const CREATE_LINK_FIELDS = ["title", "url", "kind", "previewEnabled"] as const;
 
 export async function GET() {
   const auth = await requireDashboardProfile();
@@ -40,7 +43,8 @@ export async function POST(request: Request) {
   }
   if (
     ("title" in body && typeof body.title !== "string") ||
-    ("url" in body && body.url !== null && typeof body.url !== "string")
+    ("url" in body && body.url !== null && typeof body.url !== "string") ||
+    ("previewEnabled" in body && typeof body.previewEnabled !== "boolean")
   ) {
     return Response.json({ error: "invalid" }, { status: 400 });
   }
@@ -51,6 +55,10 @@ export async function POST(request: Request) {
       { error: result.error, message: result.message },
       { status: 400 },
     );
+  }
+
+  if (shouldFetchLinkPreview(result.link)) {
+    after(() => runLinkPreviewFetch(result.link.id));
   }
 
   return Response.json({ link: result.link }, { status: 201 });

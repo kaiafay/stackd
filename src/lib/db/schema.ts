@@ -47,9 +47,19 @@ export const links = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
     subtitle: text("subtitle"),
     kind: text("kind").notNull().default("link"),
+    previewEnabled: boolean("preview_enabled").notNull().default(false),
+    previewTitle: text("preview_title"),
+    previewDescription: text("preview_description"),
+    previewImageUrl: text("preview_image_url"),
+    previewStatus: text("preview_status"),
+    previewFetchedAt: timestamp("preview_fetched_at", { withTimezone: true }),
   },
   (table) => [
     check("links_kind_check", sql`${table.kind} IN ('link', 'section')`),
+    check(
+      "links_preview_status_check",
+      sql`${table.previewStatus} IS NULL OR ${table.previewStatus} IN ('pending', 'success', 'failed', 'no_data')`,
+    ),
     index("idx_links_profile_id").on(table.profileId),
   ],
 );

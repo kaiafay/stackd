@@ -20,12 +20,13 @@ import { CSS } from "@dnd-kit/utilities";
 import LinkItem from "./LinkItem";
 import SectionHeader from "./SectionHeader";
 import type { Link } from "@/types";
+import type { LinkUpdateInput } from "@/hooks/useLinks";
 
 type Props = {
   links: Link[];
   onUpdate: (
     id: string,
-    updates: Partial<Pick<Link, "title" | "subtitle" | "url" | "enabled">>,
+    updates: LinkUpdateInput,
   ) => Promise<{ error: { message: string } | null }>;
   onDelete: (id: string) => Promise<{ error: { message: string } | null }>;
   onReorder: (links: Link[]) => void;
