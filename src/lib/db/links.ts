@@ -18,6 +18,18 @@ function mapLink(row: DbLink): Link {
     enabled: row.enabled,
     click_count: row.clickCount,
     kind: row.kind === "section" ? "section" : "link",
+    preview_enabled: row.previewEnabled,
+    preview_title: row.previewTitle,
+    preview_description: row.previewDescription,
+    preview_image_url: row.previewImageUrl,
+    preview_status:
+      row.previewStatus === "pending" ||
+      row.previewStatus === "success" ||
+      row.previewStatus === "failed" ||
+      row.previewStatus === "no_data"
+        ? row.previewStatus
+        : null,
+    preview_fetched_at: row.previewFetchedAt?.toISOString() ?? null,
   };
 }
 

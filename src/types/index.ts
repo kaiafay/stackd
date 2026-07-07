@@ -28,4 +28,10 @@ export type Link = {
   enabled: boolean;
   click_count: number;
   kind: "link" | "section";
+  preview_enabled: boolean;
+  preview_title: string | null;
+  preview_description: string | null;
+  preview_image_url: string | null;
+  preview_status: "pending" | "success" | "failed" | "no_data" | null;
+  preview_fetched_at: string | null;
 };
