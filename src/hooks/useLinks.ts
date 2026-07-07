@@ -4,9 +4,21 @@ import { useState, useEffect } from "react";
 import { fetchJson } from "@/lib/client-api";
 import type { Link } from "@/types";
 
+export type LinkUpdateInput = Partial<
+  Pick<Link, "title" | "subtitle" | "url" | "enabled">
+> & {
+  previewEnabled?: boolean;
+};
+
 export function useLinks(profileId: string) {
   const [links, setLinks] = useState<Link[]>([]);
   const [loading, setLoading] = useState(true);
+  const hasPendingPreview = links.some(
+    (link) =>
+      link.kind === "link" &&
+      link.preview_enabled &&
+      link.preview_status === "pending",
+  );
 
   useEffect(() => {
     if (!profileId) {
@@ -22,7 +34,7 @@ export function useLinks(profileId: string) {
       };
     }
     let cancelled = false;
-    async function fetchLinks() {
+    async function loadLinks() {
       setLoading(true);
       const result = await fetchJson<{ links: Link[] }>("/api/dashboard/links");
       if (!cancelled) {
@@ -30,11 +42,35 @@ export function useLinks(profileId: string) {
         setLoading(false);
       }
     }
-    fetchLinks();
+    loadLinks();
     return () => {
       cancelled = true;
     };
   }, [profileId]);
+
+  useEffect(() => {
+    if (!profileId || !hasPendingPreview) return;
+
+    let cancelled = false;
+    let attempts = 0;
+    const interval = window.setInterval(async () => {
+      attempts += 1;
+      if (attempts > 15) {
+        window.clearInterval(interval);
+        return;
+      }
+
+      const result = await fetchJson<{ links: Link[] }>("/api/dashboard/links");
+      if (!cancelled) {
+        setLinks(result.data?.links ?? []);
+      }
+    }, 3_000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, [hasPendingPreview, profileId]);
 
   async function addLink(title: string, url: string): Promise<{ error: Error | null }> {
     const result = await fetchJson<{ link: Link }>("/api/dashboard/links", {
@@ -58,7 +94,7 @@ export function useLinks(profileId: string) {
 
   async function updateLink(
     id: string,
-    updates: Partial<Pick<Link, "title" | "subtitle" | "url" | "enabled">>,
+    updates: LinkUpdateInput,
   ): Promise<{ error: { message: string } | null }> {
     const result = await fetchJson<{ link: Link }>(`/api/dashboard/links/${id}`, {
       method: "PATCH",

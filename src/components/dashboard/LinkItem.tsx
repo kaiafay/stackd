@@ -2,17 +2,162 @@
 
 import { useState } from "react";
 import type { Link } from "@/types";
+import type { LinkUpdateInput } from "@/hooks/useLinks";
 import { inputStyle } from "@/styles/shared";
 
 type Props = {
   link: Link;
   onUpdate: (
     id: string,
-    updates: Partial<Pick<Link, "title" | "subtitle" | "url" | "enabled">>,
+    updates: LinkUpdateInput,
   ) => Promise<{ error: { message: string } | null }>;
   onDelete: (id: string) => Promise<{ error: { message: string } | null }>;
   dragHandleProps?: React.HTMLAttributes<HTMLSpanElement>;
 };
+
+const toggleRowStyle: React.CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: "8px",
+  marginTop: "2px",
+};
+
+const previewPanelStyle: React.CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: "10px",
+  border: "1px solid var(--divider)",
+  borderRadius: "6px",
+  padding: "9px",
+  minHeight: "42px",
+};
+
+const previewMutedText: React.CSSProperties = {
+  fontSize: "11px",
+  color: "var(--muted)",
+};
+
+function ToggleSwitch({
+  checked,
+  onChange,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <label
+      style={{
+        position: "relative",
+        width: "32px",
+        height: "18px",
+        flexShrink: 0,
+      }}
+    >
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+        style={{ opacity: 0, width: 0, height: 0 }}
+      />
+      <span
+        style={{
+          position: "absolute",
+          inset: 0,
+          backgroundColor: checked ? "var(--accent)" : "var(--divider)",
+          borderRadius: "18px",
+          cursor: "pointer",
+          transition: "background 0.2s",
+        }}
+      >
+        <span
+          style={{
+            position: "absolute",
+            width: "12px",
+            height: "12px",
+            left: checked ? "17px" : "3px",
+            top: "3px",
+            backgroundColor: "white",
+            borderRadius: "50%",
+            transition: "left 0.2s",
+          }}
+        />
+      </span>
+    </label>
+  );
+}
+
+function PreviewPanel({ link }: { link: Link }) {
+  if (!link.preview_enabled) return null;
+
+  if (link.preview_status === "pending") {
+    return (
+      <div style={previewPanelStyle}>
+        <span style={previewMutedText}>Fetching preview...</span>
+      </div>
+    );
+  }
+
+  if (link.preview_status === "failed" || link.preview_status === "no_data") {
+    return (
+      <div style={previewPanelStyle}>
+        <span style={previewMutedText}>No preview available</span>
+      </div>
+    );
+  }
+
+  if (link.preview_status !== "success") return null;
+
+  return (
+    <div style={previewPanelStyle}>
+      {link.preview_image_url && (
+        <img
+          src={link.preview_image_url}
+          alt=""
+          style={{
+            width: "54px",
+            height: "40px",
+            objectFit: "cover",
+            borderRadius: "4px",
+            backgroundColor: "var(--divider)",
+            flexShrink: 0,
+          }}
+        />
+      )}
+      <span style={{ minWidth: 0 }}>
+        {link.preview_title && (
+          <span
+            style={{
+              display: "block",
+              fontSize: "12px",
+              fontWeight: 500,
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {link.preview_title}
+          </span>
+        )}
+        {link.preview_description && (
+          <span
+            style={{
+              display: "block",
+              fontSize: "11px",
+              color: "var(--muted)",
+              lineHeight: 1.35,
+              marginTop: "2px",
+            }}
+          >
+            {link.preview_description}
+          </span>
+        )}
+        {!link.preview_title && !link.preview_description && (
+          <span style={previewMutedText}>Preview image ready</span>
+        )}
+      </span>
+    </div>
+  );
+}
 
 export default function LinkItem({
   link,
@@ -184,60 +329,27 @@ export default function LinkItem({
             value={url}
             onChange={(e) => setUrl(e.target.value)}
           />
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "8px",
-              marginTop: "2px",
-            }}
-          >
-            <label
-              style={{
-                position: "relative",
-                width: "32px",
-                height: "18px",
-                flexShrink: 0,
-              }}
-            >
-              <input
-                type="checkbox"
-                checked={link.enabled}
-                onChange={(e) =>
-                  onUpdate(link.id, { enabled: e.target.checked })
-                }
-                style={{ opacity: 0, width: 0, height: 0 }}
-              />
-              <span
-                style={{
-                  position: "absolute",
-                  inset: 0,
-                  backgroundColor: link.enabled
-                    ? "var(--accent)"
-                    : "var(--divider)",
-                  borderRadius: "18px",
-                  cursor: "pointer",
-                  transition: "background 0.2s",
-                }}
-              >
-                <span
-                  style={{
-                    position: "absolute",
-                    width: "12px",
-                    height: "12px",
-                    left: link.enabled ? "17px" : "3px",
-                    top: "3px",
-                    backgroundColor: "white",
-                    borderRadius: "50%",
-                    transition: "left 0.2s",
-                  }}
-                />
-              </span>
-            </label>
+          <div style={toggleRowStyle}>
+            <ToggleSwitch
+              checked={link.enabled}
+              onChange={(checked) => onUpdate(link.id, { enabled: checked })}
+            />
             <span style={{ fontSize: "12px", color: "var(--muted)" }}>
               Visible on profile
             </span>
           </div>
+          <div style={toggleRowStyle}>
+            <ToggleSwitch
+              checked={link.preview_enabled}
+              onChange={(checked) =>
+                onUpdate(link.id, { previewEnabled: checked })
+              }
+            />
+            <span style={{ fontSize: "12px", color: "var(--muted)" }}>
+              Show preview
+            </span>
+          </div>
+          <PreviewPanel link={link} />
           {saveError && (
             <p style={{ fontSize: "11px", color: "var(--error)", margin: 0 }}>
               {saveError}
