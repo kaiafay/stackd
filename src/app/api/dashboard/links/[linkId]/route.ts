@@ -5,10 +5,13 @@ import {
 } from "@/lib/api/dashboard-auth";
 import {
   deleteDashboardLinkForProfile,
+  shouldFetchLinkPreview,
   updateDashboardLinkForProfile,
 } from "@/lib/db/links";
+import { runLinkPreviewFetch } from "@/lib/preview/run-preview-fetch";
+import { after } from "next/server";
 
-const UPDATE_LINK_FIELDS = ["title", "subtitle", "url", "enabled"] as const;
+const UPDATE_LINK_FIELDS = ["title", "subtitle", "url", "enabled", "previewEnabled"] as const;
 
 export async function PATCH(
   request: Request,
@@ -33,6 +36,10 @@ export async function PATCH(
       { error: result.error, message: result.message },
       { status: result.error === "not_found" ? 404 : 400 },
     );
+  }
+
+  if (shouldFetchLinkPreview(result.link)) {
+    after(() => runLinkPreviewFetch(result.link.id));
   }
 
   return Response.json({ link: result.link });
